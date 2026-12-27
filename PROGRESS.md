@@ -5,3 +5,9 @@
 - **Design system:** All colours, borders, shadows, typography (`Space Grotesk` + `Noto Sans Devanagari`), and 56dp minimum touch targets live in one file (`src/theme/theme.ts`) with a `ThemeProvider` supporting Light (`#FFF8E7`) and Dark (`#141414`) modes.
 - **Reusable components:** Built `Button` (presses into its 4px hard shadow), `Card`, `Input`, `Chip`, `Amount` (Indian Rupee `en-IN` formatting), `EmptyState`, `Toast` (with Undo), `BottomSheet`, `TabBar` (4 tabs + central `+` button), and `QuickCaptureSheet` (5 capture shortcuts).
 - **Why this matters for the viva:** Keeping all design tokens in one theme file and building reusable components once ensures every screen in Phases 2–15 stays visually consistent, accessible (56dp+ touch targets), and easy to maintain.
+
+## Phase 2: Database and Security
+- **What we built:** Three PostgreSQL migration files (`0001_schema.sql`, `0002_rls_and_masked_views.sql`, `0003_seed_defaults.sql`), a transaction-wrapped SQL role test script (`supabase/tests/rls_role_tests.sql`), and TypeScript types (`src/types/database.ts`).
+- **3NF & Constraints:** All 20 tables use proper foreign keys and `numeric(12,2)` for INR amounts; totals are never stored. Partial unique indexes guarantee at most one active family per user (`WHERE left_at IS NULL`) and at most one active `co_head` per family.
+- **Row Level Security & Private Masking:** RLS is enabled on every table. Because PostgreSQL RLS filters rows rather than columns, direct `SELECT` on `transactions` hides others' `is_private = true` rows, and `visible_transactions()` (`SECURITY DEFINER`) returns only the `amount` while setting `vendor_id`, `category_id`, `payment_method`, and `note` to `NULL` for private entries.
+- **Why this matters for the viva:** Even if someone calls the Supabase REST API directly, database-level RLS and `visible_transactions()` enforce the exact role matrix (Primary Head, Co-head, Member, Outsider).
