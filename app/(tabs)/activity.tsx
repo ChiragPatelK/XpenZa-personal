@@ -1,10 +1,26 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ListOrdered, Lock } from 'lucide-react-native';
-import { Amount, Card, EmptyState } from '../../src/components';
+import { GitMerge, ListOrdered, Lock, Plus } from 'lucide-react-native';
+import { useAuth } from '../../src/auth/AuthProvider';
+import {
+  Amount,
+  BottomSheet,
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  Input,
+  Toast,
+} from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import {
+  ActivityTypeFilter,
+  calculateTotalsPaise,
+  filterTransactions,
+  isMaskedPrivateEntry,
+} from '../../src/expenses/history';
 import { formatIstDateTime } from '../../src/expenses/money';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
@@ -12,11 +28,94 @@ export default function ActivityTabScreen() {
   const router = useRouter();
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
-  const { expenses, loading, refreshExpenses } = useExpenses();
+  const { user } = useAuth();
+  const { expenses, categories, loading, refreshExpenses, mergeTransactions, createCustomCategory } =
+    useExpenses();
+
+  const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [privateOnly, setPrivateOnly] = useState(false);
+
+  const [mergeMode, setMergeMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [merging, setMerging] = useState(false);
+
+  const [catSheetOpen, setCatSheetOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [savingCat, setSavingCat] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
+    null
+  );
+
+  const filtered = useMemo(
+    () =>
+      filterTransactions(
+        expenses,
+        { query, typeFilter, categoryId, privateOnly },
+        user?.id ?? null
+      ),
+    [expenses, query, typeFilter, categoryId, privateOnly, user?.id]
+  );
+
+  const { netExpensePaise, incomePaise } = useMemo(
+    () => calculateTotalsPaise(filtered),
+    [filtered]
+  );
+
+  const toggleMergeSelect = (id: string, ownerId: string) => {
+    if (!user || ownerId !== user.id) {
+      setToast({ message: 'You can only merge your own entries', tone: 'red' });
+      return;
+    }
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 2) return [prev[1], id];
+      return [...prev, id];
+    });
+  };
+
+  const handleMerge = async () => {
+    if (selectedIds.length !== 2) return;
+    setMerging(true);
+    try {
+      const res = await mergeTransactions(selectedIds[0], selectedIds[1]);
+      if (res.error) {
+        setToast({ message: res.error, tone: 'red' });
+      } else {
+        setSelectedIds([]);
+        setMergeMode(false);
+        setToast({ message: 'Entries merged (tap kept entry to Split anytime)', tone: 'green' });
+      }
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  const handleCreateCategory = async () => {
+    if (!newCategoryName.trim()) {
+      setToast({ message: 'Enter a category name', tone: 'red' });
+      return;
+    }
+    setSavingCat(true);
+    try {
+      const res = await createCustomCategory(newCategoryName);
+      if (res.error) {
+        setToast({ message: res.error, tone: 'red' });
+      } else {
+        setNewCategoryName('');
+        setCatSheetOpen(false);
+        setToast({ message: 'Custom category added', tone: 'green' });
+      }
+    } finally {
+      setSavingCat(false);
+    }
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={() => void refreshExpenses()} />
         }
@@ -25,43 +124,188 @@ export default function ActivityTabScreen() {
           { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
         ]}
       >
-        <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
-          Activity
-        </Text>
+        <View style={styles.headerRow}>
+          <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
+            Activity
+          </Text>
+          <View style={styles.headerActions}>
+            <Button
+              label={mergeMode ? 'Cancel merge' : 'Merge'}
+              variant={mergeMode ? 'red' : 'surface'}
+              icon={
+                <GitMerge
+                  size={18}
+                  color={mergeMode ? colors.onAccent : colors.text}
+                  strokeWidth={2.5}
+                />
+              }
+              onPress={() => {
+                setMergeMode((p) => !p);
+                setSelectedIds([]);
+              }}
+            />
+          </View>
+        </View>
 
-        {expenses.length === 0 ? (
+        {toast ? (
+          <Toast
+            visible
+            message={toast.message}
+            tone={toast.tone}
+            onDismiss={() => setToast(null)}
+          />
+        ) : null}
+
+        <Input
+          placeholder="Search notes, categories, amounts..."
+          value={query}
+          onChangeText={setQuery}
+          testID="activity-search-input"
+        />
+
+        <View style={styles.wrapRow}>
+          {(['all', 'expense', 'income'] as const).map((t) => (
+            <Chip
+              key={t}
+              label={t === 'all' ? 'All' : t === 'expense' ? 'Expenses' : 'Income'}
+              tone="yellow"
+              selected={typeFilter === t}
+              onPress={() => setTypeFilter(t)}
+            />
+          ))}
+          <Chip
+            label="Private"
+            tone="pink"
+            selected={privateOnly}
+            icon={
+              <Lock
+                size={15}
+                color={privateOnly ? colors.onAccent : colors.text}
+                strokeWidth={2.5}
+              />
+            }
+            onPress={() => setPrivateOnly((p) => !p)}
+          />
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={styles.catRow}>
+            <Chip
+              label="All categories"
+              tone="blue"
+              selected={categoryId === null}
+              onPress={() => setCategoryId(null)}
+            />
+            {categories.map((cat) => (
+              <Chip
+                key={cat.id}
+                label={cat.name}
+                tone="blue"
+                selected={categoryId === cat.id}
+                onPress={() => setCategoryId(categoryId === cat.id ? null : cat.id)}
+              />
+            ))}
+            <Chip
+              label="+ Category"
+              tone="green"
+              selected
+              icon={<Plus size={15} color={colors.onAccent} strokeWidth={2.5} />}
+              onPress={() => setCatSheetOpen(true)}
+            />
+          </View>
+        </ScrollView>
+
+        <Card tone="surface">
+          <View style={styles.rowBetween}>
+            <View>
+              <Text style={[styles.subText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                Filtered net spend ({filtered.length} entries)
+              </Text>
+              <Amount value={netExpensePaise / 100} size="lg" polarity="expense" showSign />
+            </View>
+            {incomePaise > 0 ? (
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={[styles.subText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                  Income
+                </Text>
+                <Amount value={incomePaise / 100} size="md" polarity="income" showSign />
+              </View>
+            ) : null}
+          </View>
+        </Card>
+
+        {mergeMode ? (
+          <Card tone="blue">
+            <View style={{ gap: spacing.sm }}>
+              <Text style={[styles.mergeText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                Select 2 of your own entries to merge ({selectedIds.length}/2 selected).
+              </Text>
+              {selectedIds.length === 2 ? (
+                <Button
+                  label="Merge selected"
+                  variant="primary"
+                  fullWidth
+                  loading={merging}
+                  onPress={handleMerge}
+                />
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
+
+        {filtered.length === 0 ? (
           <EmptyState
             icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
-            title="No expenses yet"
-            description="Tap the + button below and choose Cash to add your first expense."
+            title="No matching entries"
+            description="Try clearing your search or filters, or tap + to add an expense."
             actionLabel="Add expense"
             onAction={() => router.push('/expense/add')}
           />
         ) : (
-          expenses.map((item) => {
-            const masked = item.is_private && item.category_name === null;
+          filtered.map((item) => {
+            const masked = isMaskedPrivateEntry(item, user?.id ?? null);
+            const isSelected = selectedIds.includes(item.id);
             return (
               <Pressable
                 key={item.id}
-                onPress={() =>
-                  router.push({ pathname: '/expense/[id]', params: { id: item.id } })
-                }
+                onPress={() => {
+                  if (mergeMode) {
+                    toggleMergeSelect(item.id, item.user_id);
+                  } else {
+                    router.push({ pathname: '/expense/[id]', params: { id: item.id } });
+                  }
+                }}
               >
-                <Card tone="surface">
-                  <View style={styles.row}>
+                <Card tone={isSelected ? 'yellow' : 'surface'}>
+                  <View style={styles.rowBetween}>
                     <View style={{ flex: 1 }}>
                       <View style={styles.titleRow}>
-                        <Text style={[styles.catText, { color: colors.text, fontFamily: fonts.bold }]}>
+                        <Text
+                          style={[
+                            styles.catText,
+                            {
+                              color: isSelected ? colors.onAccent : colors.text,
+                              fontFamily: fonts.bold,
+                            },
+                          ]}
+                        >
                           {masked ? 'Private expense' : (item.category_name ?? 'Uncategorised')}
                         </Text>
                         {item.is_private ? (
-                          <Lock size={14} color={colors.textMuted} strokeWidth={2.5} />
+                          <Lock
+                            size={14}
+                            color={isSelected ? colors.onAccent : colors.textMuted}
+                            strokeWidth={2.5}
+                          />
                         ) : null}
                       </View>
                       <Text
                         style={[
                           styles.subText,
-                          { color: colors.textMuted, fontFamily: fonts.regular },
+                          {
+                            color: isSelected ? colors.onAccent : colors.textMuted,
+                            fontFamily: fonts.regular,
+                          },
                         ]}
                       >
                         {item.owner_name} · {formatIstDateTime(item.occurred_at)}
@@ -72,14 +316,23 @@ export default function ActivityTabScreen() {
                           numberOfLines={1}
                           style={[
                             styles.noteText,
-                            { color: colors.textMuted, fontFamily: fonts.medium },
+                            {
+                              color: isSelected ? colors.onAccent : colors.textMuted,
+                              fontFamily: fonts.medium,
+                            },
                           ]}
                         >
                           {item.note}
                         </Text>
                       ) : null}
                     </View>
-                    <Amount value={item.amount} size="md" polarity="expense" showSign />
+                    <Amount
+                      value={item.amount}
+                      size="md"
+                      polarity={item.type === 'income' ? 'income' : 'expense'}
+                      showSign
+                      onAccentBackground={isSelected}
+                    />
                   </View>
                 </Card>
               </Pressable>
@@ -87,6 +340,28 @@ export default function ActivityTabScreen() {
           })
         )}
       </ScrollView>
+
+      <BottomSheet
+        visible={catSheetOpen}
+        title="Add custom category"
+        onClose={() => setCatSheetOpen(false)}
+      >
+        <View style={{ gap: spacing.md }}>
+          <Input
+            label="Category name"
+            placeholder="e.g. Pets, Gym, Gifts"
+            value={newCategoryName}
+            onChangeText={setNewCategoryName}
+          />
+          <Button
+            label="Create category"
+            variant="primary"
+            fullWidth
+            loading={savingCat}
+            onPress={handleCreateCategory}
+          />
+        </View>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -94,10 +369,15 @@ export default function ActivityTabScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { flexGrow: 1 },
-  title: { fontSize: 28, marginBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { fontSize: 28 },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  catRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   catText: { fontSize: 16 },
   subText: { fontSize: 13, marginTop: 2 },
   noteText: { fontSize: 13, marginTop: 2 },
+  mergeText: { fontSize: 14 },
 });

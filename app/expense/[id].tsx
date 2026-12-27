@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Check, Lock, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Check, GitFork, Lock, Trash2 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { Amount, Button, Card, Chip, EmptyState, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
@@ -13,6 +13,7 @@ import {
   parseAmountToPaise,
 } from '../../src/expenses/money';
 import { useTheme } from '../../src/theme/ThemeProvider';
+import type { Capture } from '../../src/types/database';
 
 const PAYMENT_TAGS = ['UPI', 'Cash', 'Card', 'Bank'] as const;
 
@@ -22,8 +23,16 @@ export default function ExpenseDetailsScreen() {
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
-  const { expenses, categories, updateExpense, softDeleteExpense, getSignedReceiptUrl } =
-    useExpenses();
+  const {
+    expenses,
+    categories,
+    updateExpense,
+    softDeleteExpense,
+    getSignedReceiptUrl,
+    getTransactionCaptures,
+    splitTransaction,
+    approveFlagged,
+  } = useExpenses();
 
   const item = expenses.find((e) => e.id === id);
   const isOwner = Boolean(item && user && item.user_id === user.id);
@@ -36,13 +45,15 @@ export default function ExpenseDetailsScreen() {
   const [note, setNote] = useState(item?.note ?? '');
   const [isPrivate, setIsPrivate] = useState(Boolean(item?.is_private));
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [captures, setCaptures] = useState<Capture[]>([]);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
 
   useEffect(() => {
     if (!item || !isOwner) return;
     void getSignedReceiptUrl(item.id).then(setReceiptUrl);
-  }, [item, isOwner, getSignedReceiptUrl]);
+    void getTransactionCaptures(item.id).then(setCaptures);
+  }, [item, isOwner, getSignedReceiptUrl, getTransactionCaptures]);
 
   if (!item) {
     return (
@@ -238,6 +249,51 @@ export default function ExpenseDetailsScreen() {
                 icon={<Trash2 size={18} color={colors.onAccent} strokeWidth={2.5} />}
                 onPress={handleDelete}
               />
+
+              {item.status === 'flagged' ? (
+                <Button
+                  label="Approve flagged entry"
+                  variant="green"
+                  fullWidth
+                  loading={saving}
+                  onPress={async () => {
+                    const res = await approveFlagged(item.id, categoryId || undefined);
+                    if (res.error) setToast({ message: res.error, tone: 'red' });
+                    else setToast({ message: 'Entry approved', tone: 'green' });
+                  }}
+                />
+              ) : null}
+
+              {captures.filter((c) => c.original_transaction_id && c.original_transaction_id !== item.id)
+                .length > 0 ? (
+                <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
+                  <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
+                    Merged captures (tap to split back)
+                  </Text>
+                  {captures
+                    .filter((c) => c.original_transaction_id && c.original_transaction_id !== item.id)
+                    .map((cap) => (
+                      <Button
+                        key={cap.id}
+                        label={`Split ${cap.channel} capture`}
+                        variant="blue"
+                        fullWidth
+                        loading={saving}
+                        icon={<GitFork size={18} color={colors.onAccent} strokeWidth={2.5} />}
+                        onPress={async () => {
+                          setSaving(true);
+                          try {
+                            const res = await splitTransaction(item.id, cap.id);
+                            if (res.error) setToast({ message: res.error, tone: 'red' });
+                            else router.back();
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                      />
+                    ))}
+                </View>
+              ) : null}
             </View>
           </Card>
         )}

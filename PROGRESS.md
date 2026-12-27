@@ -25,3 +25,8 @@
 - **What we built:** Manual expense entry (`app/expense/add.tsx`), details/edit/soft-delete with Undo (`app/expense/[id].tsx`), live `Activity` feed (`app/(tabs)/activity.tsx`), `ExpensesProvider.tsx`, integer-paise money helpers (`src/expenses/money.ts`), and `0007_expense_security.sql`.
 - **Security & Reliability:** `save_manual_expense` uses `client_id` idempotency so double-taps/retries never duplicate entries; `prevent_transaction_owner_change` + RLS enforce owner-only edits/deletes; `documents` storage policies block others (heads included) from opening private receipts; and failed photo uploads or denied permissions never lose the saved expense.
 - **Why this matters for the viva:** Financial amounts are parsed as integer paise (`19.99` → `1999`) to avoid IEEE-754 rounding bugs before storing in PostgreSQL `numeric(12,2)`.
+
+## Phase 6: Home and History
+- **What we built:** Real **Home** screen (`app/(tabs)/index.tsx`) with IST day timeline, today/month net spend summary, and flagged-entry inbox (Approve/Edit/Reject with Undo); upgraded **Activity** (`app/(tabs)/activity.tsx`) with search, type/category/private filters, atomic reversible merge/split (`0008_merge_split_categories.sql`), and custom categories; and a dedicated **Profile & settings** screen (`app/settings.tsx`) housing appearance & Log out.
+- **Privacy & Accuracy:** Search and category filters never match another user's private entry details; totals subtract linked refunds, exclude transfers, and include private amounts.
+- **Why this matters for the viva:** Merging stores `original_transaction_id` on `captures` and `bill_items` and `merged_into_id` on `transactions`, making every merge 100% reversible without losing receipts or bill items.

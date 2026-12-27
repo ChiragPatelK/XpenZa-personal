@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { formatAuthError } from '../auth/errors';
 import { useFamily } from '../family/FamilyProvider';
 import { supabase } from '../lib/supabase';
-import type { Category, QuickTemplate, Transaction } from '../types/database';
+import type { Capture, Category, QuickTemplate, Transaction } from '../types/database';
 import { generateClientUuid, paiseToAmountString } from './money';
 
 export interface ExpenseListItem extends Transaction {
@@ -49,6 +49,12 @@ interface ExpensesContextValue {
     categoryId: string
   ) => Promise<{ error: string | null }>;
   getSignedReceiptUrl: (transactionId: string) => Promise<string | null>;
+  approveFlagged: (id: string, categoryId?: string) => Promise<{ error: string | null }>;
+  rejectFlagged: (id: string) => Promise<{ error: string | null }>;
+  mergeTransactions: (keepId: string, mergeId: string) => Promise<{ error: string | null }>;
+  splitTransaction: (keepId: string, captureId: string) => Promise<{ error: string | null }>;
+  getTransactionCaptures: (transactionId: string) => Promise<Capture[]>;
+  createCustomCategory: (name: string) => Promise<{ error: string | null }>;
 }
 
 const ExpensesContext = createContext<ExpensesContextValue | null>(null);
@@ -305,6 +311,97 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     [user]
   );
 
+  const approveFlagged = useCallback(
+    async (id: string, categoryId?: string): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const patch: Record<string, unknown> = { status: 'confirmed' };
+        if (categoryId) patch.category_id = categoryId;
+        const { error } = await supabase
+          .from('transactions')
+          .update(patch)
+          .eq('id', id)
+          .eq('user_id', user.id);
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const rejectFlagged = useCallback(
+    async (id: string): Promise<{ error: string | null }> => softDeleteExpense(id),
+    [softDeleteExpense]
+  );
+
+  const mergeTransactions = useCallback(
+    async (keepId: string, mergeId: string): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase.rpc('merge_transactions', {
+          p_keep_id: keepId,
+          p_merge_id: mergeId,
+        });
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const splitTransaction = useCallback(
+    async (keepId: string, captureId: string): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase.rpc('split_transaction', {
+          p_keep_id: keepId,
+          p_capture_id: captureId,
+        });
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const getTransactionCaptures = useCallback(
+    async (transactionId: string): Promise<Capture[]> => {
+      if (!user) return [];
+      const { data } = await supabase
+        .from('captures')
+        .select('*')
+        .eq('transaction_id', transactionId)
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: true });
+      return (data as Capture[] | null) ?? [];
+    },
+    [user]
+  );
+
+  const createCustomCategory = useCallback(
+    async (name: string): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase.rpc('create_custom_category', { p_name: name });
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
   const value = useMemo<ExpensesContextValue>(
     () => ({
       expenses,
@@ -320,6 +417,12 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       clearLastDeleted: () => setLastDeleted(null),
       saveQuickTemplate,
       getSignedReceiptUrl,
+      approveFlagged,
+      rejectFlagged,
+      mergeTransactions,
+      splitTransaction,
+      getTransactionCaptures,
+      createCustomCategory,
     }),
     [
       expenses,
@@ -334,6 +437,12 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       undoLastDelete,
       saveQuickTemplate,
       getSignedReceiptUrl,
+      approveFlagged,
+      rejectFlagged,
+      mergeTransactions,
+      splitTransaction,
+      getTransactionCaptures,
+      createCustomCategory,
     ]
   );
 

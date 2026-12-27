@@ -75,6 +75,7 @@ export interface Transaction {
   is_private: boolean;
   status: TransactionStatus;
   refund_of_id: string | null;
+  merged_into_id?: string | null;
   deleted_at: string | null;
   created_at: string;
 }
@@ -105,6 +106,7 @@ export interface Capture {
   id: string;
   user_id: string;
   transaction_id: string | null;
+  original_transaction_id?: string | null;
   document_id: string | null;
   channel: CaptureChannel;
   raw_text: string | null;
