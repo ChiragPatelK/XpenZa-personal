@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import * as Linking from 'expo-linking';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -16,6 +17,8 @@ import {
 } from '@expo-google-fonts/noto-sans-devanagari';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { FamilyProvider, useFamily } from '../src/family/FamilyProvider';
+import { extractInviteCodeFromUrl } from '../src/family/invite';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 
 export { ErrorBoundary } from 'expo-router';
@@ -25,13 +28,31 @@ SplashScreen.preventAutoHideAsync();
 function RootStack() {
   const { mode, theme } = useTheme();
   const { session, loading, isRecovery } = useAuth();
+  const { pendingInviteCode, setPendingInviteCode } = useFamily();
   const segments = useSegments();
   const router = useRouter();
+
+  useEffect(() => {
+    const handleJoinLink = async (url: string | null) => {
+      if (!url) return;
+      const code = extractInviteCodeFromUrl(url);
+      if (code) {
+        await setPendingInviteCode(code);
+      }
+    };
+
+    void Linking.getInitialURL().then(handleJoinLink);
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      void handleJoinLink(url);
+    });
+    return () => sub.remove();
+  }, [setPendingInviteCode]);
 
   useEffect(() => {
     if (loading) return;
 
     const inAuthGroup = segments[0] === '(auth)';
+    const inJoinRoute = segments[0] === 'join';
 
     if (isRecovery) {
       if (segments[1] !== 'reset-password') {
@@ -42,10 +63,18 @@ function RootStack() {
 
     if (!session && !inAuthGroup) {
       router.replace('/(auth)/sign-in');
-    } else if (session && inAuthGroup) {
+      return;
+    }
+
+    if (session && pendingInviteCode && !inJoinRoute) {
+      router.replace({ pathname: '/join/[code]', params: { code: pendingInviteCode } });
+      return;
+    }
+
+    if (session && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [session, loading, isRecovery, segments, router]);
+  }, [session, loading, isRecovery, pendingInviteCode, segments, router]);
 
   if (loading) {
     return (
@@ -68,6 +97,7 @@ function RootStack() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="join/[code]" options={{ headerShown: false }} />
       </Stack>
     </>
   );
@@ -97,7 +127,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          <RootStack />
+          <FamilyProvider>
+            <RootStack />
+          </FamilyProvider>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>

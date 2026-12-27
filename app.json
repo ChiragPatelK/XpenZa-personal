@@ -12,6 +12,19 @@
     },
     "android": {
       "package": "com.xpenza.app",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "category": ["BROWSABLE", "DEFAULT"],
+          "data": [
+            {
+              "scheme": "https",
+              "host": "xpenza.app",
+              "pathPrefix": "/join"
+            }
+          ]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FFD43B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

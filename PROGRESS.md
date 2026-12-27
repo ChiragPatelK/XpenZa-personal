@@ -13,5 +13,10 @@
 - **Why this matters for the viva:** Even if someone calls the Supabase REST API directly, database-level RLS and `visible_transactions()` enforce the exact role matrix (Primary Head, Co-head, Member, Outsider).
 
 ## Phase 3: Sign in
-- **What we built:** Supabase Auth integration (`src/lib/supabase.ts`, `src/auth/AuthProvider.tsx`), `expo-secure-store` encrypted session persistence, email sign-up/login/password-reset screens (`app/(auth)/sign-in.tsx`, `app/(auth)/reset-password.tsx`), Google OAuth via `expo-web-browser` and deep linking (`xpenza://auth/callback`), and a database trigger (`0005_profile_on_signup.sql`) that automatically creates a `profiles` row on sign-up.
+- **What we built:** Supabase Auth integration (`src/lib/supabase.ts`, `src/auth/AuthProvider.tsx`), `expo-secure-store` encrypted session persistence, email sign-up/login/password-reset screens (`app/(auth)/sign-in.tsx`, `app/(auth)/reset-password.tsx`), Google OAuth via `expo-web-browser` and deep linking (`xpenza://auth/callback`), structured offline error handling (`src/auth/errors.ts`), and a database trigger (`0005_profile_on_signup.sql`) that automatically creates a `profiles` row on sign-up.
 - **Why this matters for the viva:** Sessions are stored encrypted on Android (`SecureStore`) rather than plaintext `AsyncStorage`, and only the public anon key is in `.env.local` (never the service-role key).
+
+## Phase 4: Family
+- **What we built:** `0006_family_rpcs.sql` (`SECURITY DEFINER` RPCs with `auth.uid()` role checks, safe `search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC, anon`, and wrong-invite rate limiting via `invite_attempts`), `FamilyProvider.tsx`, `app/(tabs)/family.tsx`, and deep-link confirmation (`app/join/[code].tsx`).
+- **Privacy & Leaving:** Leaving or being removed sets `left_at = now()`, immediately revoking all RLS access to family data while preserving past expense amounts in family history and scrubbing private details (`note`, `vendor_id`, `category_id`, `payment_method`).
+- **Why this matters for the viva:** Invites are never exposed to non-heads via table `SELECT`, repeated brute-force guesses are locked for 15 minutes after 5 wrong attempts, and deep links always ask for user confirmation before joining.
