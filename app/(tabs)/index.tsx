@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Moon, Sparkles, Sun, Wallet } from 'lucide-react-native';
+import { LogOut, Moon, Sparkles, Sun, Wallet } from 'lucide-react-native';
+import { useAuth } from '../../src/auth/AuthProvider';
 import {
   Amount,
   BottomSheet,
@@ -18,6 +19,7 @@ const SAMPLE_CHIPS = ['Food', 'Fuel', 'Groceries', 'Travel', 'Bills'] as const;
 
 export default function HomePreviewScreen() {
   const { theme, mode, toggleMode } = useTheme();
+  const { user, profile, signOut } = useAuth();
   const { colors, fonts, spacing } = theme;
 
   const [selectedChip, setSelectedChip] = useState<string>('Fuel');
@@ -41,12 +43,12 @@ export default function HomePreviewScreen() {
         ]}
       >
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={[styles.brand, { color: colors.text, fontFamily: fonts.bold }]}>
               XpenZa
             </Text>
             <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-              Phase 1 · Design system preview ({mode})
+              {profile?.name || user?.email || 'Signed in'} · {mode}
             </Text>
           </View>
           <View style={styles.headerActions}>
@@ -62,6 +64,13 @@ export default function HomePreviewScreen() {
                 )
               }
               onPress={toggleMode}
+            />
+            <Button
+              label="Log out"
+              variant="surface"
+              testID="logout-button"
+              icon={<LogOut size={18} color={colors.text} strokeWidth={2.5} />}
+              onPress={() => void signOut()}
             />
           </View>
         </View>

@@ -7,7 +7,11 @@
 - **Why this matters for the viva:** Keeping all design tokens in one theme file and building reusable components once ensures every screen in Phases 2–15 stays visually consistent, accessible (56dp+ touch targets), and easy to maintain.
 
 ## Phase 2: Database and Security
-- **What we built:** Three PostgreSQL migration files (`0001_schema.sql`, `0002_rls_and_masked_views.sql`, `0003_seed_defaults.sql`), a transaction-wrapped SQL role test script (`supabase/tests/rls_role_tests.sql`), and TypeScript types (`src/types/database.ts`).
+- **What we built:** Four PostgreSQL migration files (`0001_schema.sql`, `0002_rls_and_masked_views.sql`, `0003_seed_defaults.sql`, `0004_grants.sql`), a transaction-wrapped SQL role test script (`supabase/tests/rls_role_tests.sql`), and TypeScript types (`src/types/database.ts`).
 - **3NF & Constraints:** All 20 tables use proper foreign keys and `numeric(12,2)` for INR amounts; totals are never stored. Partial unique indexes guarantee at most one active family per user (`WHERE left_at IS NULL`) and at most one active `co_head` per family.
 - **Row Level Security & Private Masking:** RLS is enabled on every table. Because PostgreSQL RLS filters rows rather than columns, direct `SELECT` on `transactions` hides others' `is_private = true` rows, and `visible_transactions()` (`SECURITY DEFINER`) returns only the `amount` while setting `vendor_id`, `category_id`, `payment_method`, and `note` to `NULL` for private entries.
 - **Why this matters for the viva:** Even if someone calls the Supabase REST API directly, database-level RLS and `visible_transactions()` enforce the exact role matrix (Primary Head, Co-head, Member, Outsider).
+
+## Phase 3: Sign in
+- **What we built:** Supabase Auth integration (`src/lib/supabase.ts`, `src/auth/AuthProvider.tsx`), `expo-secure-store` encrypted session persistence, email sign-up/login/password-reset screens (`app/(auth)/sign-in.tsx`, `app/(auth)/reset-password.tsx`), Google OAuth via `expo-web-browser` and deep linking (`xpenza://auth/callback`), and a database trigger (`0005_profile_on_signup.sql`) that automatically creates a `profiles` row on sign-up.
+- **Why this matters for the viva:** Sessions are stored encrypted on Android (`SecureStore`) rather than plaintext `AsyncStorage`, and only the public anon key is in `.env.local` (never the service-role key).
