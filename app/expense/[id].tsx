@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Check, GitFork, Lock, Trash2 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { Amount, Button, Card, Chip, EmptyState, Input, Toast } from '../../src/components';
+import { Amount, Button, Card, Chip, EmptyState, ImageViewerModal, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
   formatIstDateTime,
@@ -45,6 +45,7 @@ export default function ExpenseDetailsScreen() {
   const [note, setNote] = useState(item?.note ?? '');
   const [isPrivate, setIsPrivate] = useState(Boolean(item?.is_private));
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
@@ -229,7 +230,9 @@ export default function ExpenseDetailsScreen() {
               />
 
               {receiptUrl ? (
-                <Image source={{ uri: receiptUrl }} style={styles.receiptImage} />
+                <Pressable onPress={() => setViewerOpen(true)}>
+                  <Image source={{ uri: receiptUrl }} style={styles.receiptImage} />
+                </Pressable>
               ) : null}
 
               <Button
@@ -298,6 +301,11 @@ export default function ExpenseDetailsScreen() {
           </Card>
         )}
       </ScrollView>
+      <ImageViewerModal
+        visible={viewerOpen}
+        uri={receiptUrl}
+        onClose={() => setViewerOpen(false)}
+      />
     </SafeAreaView>
   );
 }

@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { ArrowLeft, Check, Lock, Sparkles } from 'lucide-react-native';
 import { parseExpenseText } from '../../src/capture/textClient';
 import type { ParsedExpenseDraft } from '../../src/capture/textParser';
-import { Amount, Button, Card, Chip, Input, Toast } from '../../src/components';
+import { Amount, Button, Card, Chip, DateTimePickerField, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import { formatIstDateTime, paiseToAmountString, parseAmountToPaise } from '../../src/expenses/money';
 import { useTheme } from '../../src/theme/ThemeProvider';
@@ -244,6 +244,11 @@ export default function TextEntryScreen() {
                       label="Note"
                       value={draft.note}
                       onChangeText={(val) => updateDraft(idx, { note: val })}
+                    />
+
+                    <DateTimePickerField
+                      valueIso={draft.occurredAtIso}
+                      onChangeIso={(iso) => updateDraft(idx, { occurredAtIso: iso })}
                     />
 
                     <View style={styles.wrapRow}>

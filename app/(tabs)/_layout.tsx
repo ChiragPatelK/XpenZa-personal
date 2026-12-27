@@ -46,6 +46,10 @@ export default function TabsLayout() {
       router.push('/expense/text');
       return;
     }
+    if (action === 'bill') {
+      router.push('/expense/bill');
+      return;
+    }
     setToastMessage(`${label} opens in its capture phase.`);
   };
 

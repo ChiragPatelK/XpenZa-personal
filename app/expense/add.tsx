@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, BookmarkPlus, Camera, Check, Image as ImageIcon, Lock, Zap } from 'lucide-react-native';
-import { Button, Card, Chip, Input, Toast } from '../../src/components';
+import { Button, Card, Chip, DateTimePickerField, ImageViewerModal, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
   amountNumberToPaise,
@@ -26,10 +26,12 @@ export default function AddExpenseScreen() {
   const [clientId] = useState(() => generateClientUuid());
   const [amountText, setAmountText] = useState('');
   const [categoryId, setCategoryId] = useState<string>('');
+  const [occurredAtIso, setOccurredAtIso] = useState(() => new Date().toISOString());
   const [paymentMethod, setPaymentMethod] = useState<string>('UPI');
   const [note, setNote] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
@@ -57,7 +59,7 @@ export default function AddExpenseScreen() {
         clientId,
         amountPaise: paise,
         categoryId: effectiveCategoryId,
-        occurredAtIso: new Date().toISOString(),
+        occurredAtIso,
         paymentMethod,
         note,
         isPrivate,
@@ -272,6 +274,8 @@ export default function AddExpenseScreen() {
               testID="input-expense-note"
             />
 
+            <DateTimePickerField valueIso={occurredAtIso} onChangeIso={setOccurredAtIso} />
+
             <Chip
               label={isPrivate ? 'Private: amount only to others' : 'Visible to family (per settings)'}
               tone="pink"
@@ -303,13 +307,20 @@ export default function AddExpenseScreen() {
 
             {receiptUri ? (
               <View style={styles.receiptPreview}>
-                <Image source={{ uri: receiptUri }} style={styles.receiptImage} />
+                <Pressable onPress={() => setViewerOpen(true)}>
+                  <Image source={{ uri: receiptUri }} style={styles.receiptImage} />
+                </Pressable>
                 <Button label="Remove photo" variant="red" onPress={() => setReceiptUri(null)} />
               </View>
             ) : null}
           </View>
         </Card>
       </ScrollView>
+      <ImageViewerModal
+        visible={viewerOpen}
+        uri={receiptUri}
+        onClose={() => setViewerOpen(false)}
+      />
     </SafeAreaView>
   );
 }

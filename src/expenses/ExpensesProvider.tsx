@@ -74,6 +74,18 @@ interface ExpensesContextValue {
     vendorId: string | null,
     categoryId: string
   ) => Promise<{ error: string | null }>;
+  saveBillScan: (input: {
+    batchClientId: string;
+    receiptUri?: string | null;
+    occurredAtIso: string;
+    billTotalPaise: number;
+    computedTotalPaise: number;
+    isPrivate: boolean;
+    fingerprint: string;
+    groups: { categoryId: string; amountPaise: number; note: string }[];
+    items: { categoryId: string; name: string; amountPaise: number }[];
+  }) => Promise<{ status: string | null; error: string | null; receiptWarning?: string | null }>;
+  checkDuplicateFingerprint: (fingerprint: string) => Promise<boolean>;
 }
 
 const ExpensesContext = createContext<ExpensesContextValue | null>(null);
@@ -492,6 +504,90 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     [user, refreshExpenses]
   );
 
+  const checkDuplicateFingerprint = useCallback(
+    async (fingerprint: string): Promise<boolean> => {
+      if (!user || !fingerprint) return false;
+      const { data } = await supabase
+        .from('captures')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('fingerprint', fingerprint)
+        .limit(1);
+      return Boolean(data && data.length > 0);
+    },
+    [user]
+  );
+
+  const saveBillScan = useCallback(
+    async (input: {
+      batchClientId: string;
+      receiptUri?: string | null;
+      occurredAtIso: string;
+      billTotalPaise: number;
+      computedTotalPaise: number;
+      isPrivate: boolean;
+      fingerprint: string;
+      groups: { categoryId: string; amountPaise: number; note: string }[];
+      items: { categoryId: string; name: string; amountPaise: number }[];
+    }): Promise<{ status: string | null; error: string | null; receiptWarning?: string | null }> => {
+      if (!user) return { status: null, error: 'Not signed in' };
+
+      let uploadedPath: string | null = null;
+      let receiptWarning: string | null = null;
+
+      if (input.receiptUri) {
+        try {
+          const response = await fetch(input.receiptUri);
+          const buffer = await response.arrayBuffer();
+          const filePath = `${user.id}/bill-${Date.now()}.jpg`;
+          const { error: upErr } = await supabase.storage
+            .from('documents')
+            .upload(filePath, buffer, { contentType: 'image/jpeg', upsert: false });
+          if (upErr) {
+            receiptWarning = 'Bill entries saved, but receipt photo upload failed.';
+          } else {
+            uploadedPath = filePath;
+          }
+        } catch {
+          receiptWarning = 'Bill entries saved, but receipt photo upload failed.';
+        }
+      }
+
+      try {
+        const { data, error } = await supabase.rpc('save_bill_scan', {
+          p_batch_client_id: input.batchClientId,
+          p_document_path: uploadedPath,
+          p_occurred_at: input.occurredAtIso,
+          p_bill_total: paiseToAmountString(input.billTotalPaise),
+          p_computed_total: paiseToAmountString(input.computedTotalPaise),
+          p_is_private: input.isPrivate,
+          p_fingerprint: input.fingerprint,
+          p_groups: input.groups.map((g) => ({
+            category_id: g.categoryId,
+            amount: paiseToAmountString(g.amountPaise),
+            note: g.note,
+          })),
+          p_items: input.items.map((it) => ({
+            category_id: it.categoryId,
+            name: it.name,
+            amount: paiseToAmountString(it.amountPaise),
+          })),
+        });
+
+        if (error) return { status: null, error: formatAuthError(error) };
+        await refreshExpenses();
+        return {
+          status: (data as { status?: string } | null)?.status ?? 'confirmed',
+          error: null,
+          receiptWarning,
+        };
+      } catch (err) {
+        return { status: null, error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
   const value = useMemo<ExpensesContextValue>(
     () => ({
       expenses,
@@ -517,6 +613,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       createCustomCategory,
       saveCapturedExpense,
       saveVendorRule,
+      saveBillScan,
+      checkDuplicateFingerprint,
     }),
     [
       expenses,
@@ -541,6 +639,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       createCustomCategory,
       saveCapturedExpense,
       saveVendorRule,
+      saveBillScan,
+      checkDuplicateFingerprint,
     ]
   );
 

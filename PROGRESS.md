@@ -37,6 +37,9 @@
 - **Why this matters for the viva:** Safe-to-spend uses only budgeted categories (floor 0, overspend shown separately), and alert thresholds cannot be spoofed by the client.
 
 ## Phase 8: Text Entry and Vendor Rules
-- **What we built:** Natural-language **Text entry** (`app/expense/text.tsx`) for English, Hindi, and Hinglish; server-side Gemini Edge Function (`supabase/functions/parse-expense-text/index.ts` using configurable `GEMINI_MODEL`, defaulting to `gemini-3.8-flash`); deterministic local fallback parser & vendor-rule priority matcher (`src/capture/textParser.ts`); and server-validated `save_captured_expense` & head-protected `save_vendor_rule` (`0011_text_capture_and_vendor_rules.sql`).
-- **Security & Reliability:** Prompt injection is mitigated by treating `<expense_text>` strictly as untrusted data; timeouts/rate limits fall back cleanly without losing user input; missing amounts are never guessed; and only family heads can modify an existing vendor rule.
-- **Why this matters for the viva:** Verified 30 English/Hindi/Hinglish sentences in automated tests (`text30.test.ts`), and the Gemini API key never leaves the Supabase Edge Function.
+- **What we built:** Natural-language **Text entry** (`app/expense/text.tsx`) for English, Hindi, and Hinglish; server-side multi-model Edge Function (`supabase/functions/parse-expense-text/index.ts` using configurable `TEXT_MODEL_ORDER` across Groq and Gemini free tiers); deterministic local fallback parser & vendor-rule priority matcher (`src/capture/textParser.ts`); and server-validated `save_captured_expense` & head-protected `save_vendor_rule` (`0011_text_capture_and_vendor_rules.sql`).
+- **Why this matters for the viva:** Verified 30 English/Hindi/Hinglish sentences in automated tests (`text30.test.ts`), prompt injection is blocked, and API keys stay strictly in Supabase Secrets.
+
+## Phase 9: Bill Scan
+- **What we built:** Camera & Gallery receipt scanning (`app/expense/bill.tsx`) backed by `scan-bill` Edge Function (`IMAGE_MODEL_ORDER`: Gemini 3.5 Flash-Lite → Gemini 3.6 Flash → Qwen 3.8 27B via Groq), integer-paise category grouping & tax/discount/round-off allocation (`src/capture/billMath.ts`), duplicate bill/payment detection, and atomic all-or-nothing `save_bill_scan` RPC (`0012_bill_scan_rpc.sql`).
+- **Why this matters for the viva:** GST already included in item prices is never double-added, largest-remainder paise allocation avoids rounding drift, and mismatched bills are forced to `flagged` by the database.
