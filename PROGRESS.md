@@ -30,3 +30,8 @@
 - **What we built:** Real **Home** screen (`app/(tabs)/index.tsx`) with IST day timeline, today/month net spend summary, and flagged-entry inbox (Approve/Edit/Reject with Undo); upgraded **Activity** (`app/(tabs)/activity.tsx`) with search, type/category/private filters, atomic reversible merge/split (`0008_merge_split_categories.sql`), and custom categories; and a dedicated **Profile & settings** screen (`app/settings.tsx`) housing appearance & Log out.
 - **Privacy & Accuracy:** Search and category filters never match another user's private entry details; totals subtract linked refunds, exclude transfers, and include private amounts.
 - **Why this matters for the viva:** Merging stores `original_transaction_id` on `captures` and `bill_items` and `merged_into_id` on `transactions`, making every merge 100% reversible without losing receipts or bill items.
+
+## Phase 7: Budgets and Dashboards
+- **What we built:** Monthly family category **Jars** (`app/(tabs)/budget.tsx`), safe-to-spend & daily limit (`You can spend ₹X today` on **Home** & **Budget**), Personal vs Family views, previous-month comparison, proportional **Treemap** spend map (`src/components/Treemap.tsx` in **Activity**), and database-driven 80%/100% budget alerts (`0009_budget_alerts.sql`).
+- **Privacy & Integrity:** Private entries are grouped into a separate `"Private"` total in family views and excluded from category jars and category alerts. Alerts are computed inside PostgreSQL triggers on `transactions` and `budgets`, firing at most once per threshold per category/month.
+- **Why this matters for the viva:** Safe-to-spend uses only budgeted categories (floor 0, overspend shown separately), and alert thresholds cannot be spoofed by the client.

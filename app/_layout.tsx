@@ -17,6 +17,7 @@ import {
 } from '@expo-google-fonts/noto-sans-devanagari';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { BudgetsProvider } from '../src/budgets/BudgetsProvider';
 import { ExpensesProvider } from '../src/expenses/ExpensesProvider';
 import { FamilyProvider, useFamily } from '../src/family/FamilyProvider';
 import { extractInviteCodeFromUrl } from '../src/family/invite';
@@ -133,7 +134,9 @@ export default function RootLayout() {
         <AuthProvider>
           <FamilyProvider>
             <ExpensesProvider>
-              <RootStack />
+              <BudgetsProvider>
+                <RootStack />
+              </BudgetsProvider>
             </ExpensesProvider>
           </FamilyProvider>
         </AuthProvider>

@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { GitMerge, ListOrdered, Lock, Plus } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { useBudgets } from '../../src/budgets/BudgetsProvider';
+import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
 import {
   Amount,
   BottomSheet,
@@ -13,6 +15,7 @@ import {
   EmptyState,
   Input,
   Toast,
+  Treemap,
 } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
@@ -34,8 +37,10 @@ export default function ActivityTabScreen() {
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
+  const [showSpendMap, setShowSpendMap] = useState(false);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [privateOnly, setPrivateOnly] = useState(false);
+  const { budgets } = useBudgets();
 
   const [mergeMode, setMergeMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -61,6 +66,19 @@ export default function ActivityTabScreen() {
   const { netExpensePaise, incomePaise } = useMemo(
     () => calculateTotalsPaise(filtered),
     [filtered]
+  );
+
+  const treemapBlocks = useMemo(
+    () =>
+      computeBudgetDashboard({
+        transactions: expenses,
+        budgets,
+        categories,
+        monthKey: getIstMonthKey(),
+        scope: 'family',
+        currentUserId: user?.id ?? null,
+      }).treemap,
+    [expenses, budgets, categories, user?.id]
   );
 
   const toggleMergeSelect = (id: string, ownerId: string) => {
@@ -169,10 +187,19 @@ export default function ActivityTabScreen() {
               key={t}
               label={t === 'all' ? 'All' : t === 'expense' ? 'Expenses' : 'Income'}
               tone="yellow"
-              selected={typeFilter === t}
-              onPress={() => setTypeFilter(t)}
+              selected={!showSpendMap && typeFilter === t}
+              onPress={() => {
+                setShowSpendMap(false);
+                setTypeFilter(t);
+              }}
             />
           ))}
+          <Chip
+            label="Spend map"
+            tone="green"
+            selected={showSpendMap}
+            onPress={() => setShowSpendMap(true)}
+          />
           <Chip
             label="Private"
             tone="pink"
@@ -184,7 +211,10 @@ export default function ActivityTabScreen() {
                 strokeWidth={2.5}
               />
             }
-            onPress={() => setPrivateOnly((p) => !p)}
+            onPress={() => {
+              setShowSpendMap(false);
+              setPrivateOnly((p) => !p);
+            }}
           />
         </View>
 
@@ -253,7 +283,35 @@ export default function ActivityTabScreen() {
           </Card>
         ) : null}
 
-        {filtered.length === 0 ? (
+        {showSpendMap ? (
+          treemapBlocks.length === 0 ? (
+            <EmptyState
+              icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
+              title="No spend this month"
+              description="Add expenses to see your category spend map."
+            />
+          ) : (
+            <View style={{ gap: spacing.sm }}>
+              <Text style={[styles.subText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                This month&apos;s spend treemap · Tap a block to open its entries
+              </Text>
+              <Treemap
+                blocks={treemapBlocks}
+                onSelectBlock={(block) => {
+                  setShowSpendMap(false);
+                  setTypeFilter('expense');
+                  if (block.isPrivateGroup) {
+                    setCategoryId(null);
+                    setPrivateOnly(true);
+                  } else {
+                    setPrivateOnly(false);
+                    setCategoryId(block.categoryId);
+                  }
+                }}
+              />
+            </View>
+          )
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
             title="No matching entries"

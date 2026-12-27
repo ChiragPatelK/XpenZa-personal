@@ -8,3 +8,4 @@ export * from './Input';
 export * from './QuickCaptureSheet';
 export * from './TabBar';
 export * from './Toast';
+export * from './Treemap';

@@ -118,6 +118,7 @@ export interface Capture {
 export interface Budget {
   id: string;
   family_id: string;
+  member_id: string | null;
   category_id: string;
   month: string;
   amount: number;

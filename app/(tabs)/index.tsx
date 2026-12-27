@@ -4,6 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Lock, Settings, Sparkles, Wallet } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { useBudgets } from '../../src/budgets/BudgetsProvider';
+import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
 import { Amount, Button, Card, EmptyState, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
@@ -21,29 +23,38 @@ export default function HomeScreen() {
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
-  const { family } = useFamily();
-  const { expenses, loading, refreshExpenses, approveFlagged, rejectFlagged } = useExpenses();
+  const { family, myRole } = useFamily();
+  const { expenses, categories, loading, refreshExpenses, approveFlagged, rejectFlagged } =
+    useExpenses();
+  const { budgets, notifications } = useBudgets();
 
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
   );
 
   const todayKey = getIstDateKey(new Date());
-  const monthPrefix = todayKey.slice(0, 7);
+  const monthPrefix = getIstMonthKey();
+  const isHead = myRole === 'primary_head' || myRole === 'co_head';
 
-  const { todayPaise, monthPaise, flaggedOwn, dayGroups } = useMemo(() => {
+  const { todayPaise, budgetSummary, flaggedOwn, dayGroups } = useMemo(() => {
     const todayItems = expenses.filter((e) => getIstDateKey(e.occurred_at) === todayKey);
-    const monthItems = expenses.filter((e) => getIstDateKey(e.occurred_at).startsWith(monthPrefix));
     const flagged = expenses.filter(
       (e) => e.status === 'flagged' && user && e.user_id === user.id
     );
     return {
       todayPaise: calculateTotalsPaise(todayItems).netExpensePaise,
-      monthPaise: calculateTotalsPaise(monthItems).netExpensePaise,
+      budgetSummary: computeBudgetDashboard({
+        transactions: expenses,
+        budgets,
+        categories,
+        monthKey: monthPrefix,
+        scope: isHead ? 'family' : 'personal',
+        currentUserId: user?.id ?? null,
+      }),
       flaggedOwn: flagged,
       dayGroups: groupByIstDay(expenses),
     };
-  }, [expenses, todayKey, monthPrefix, user]);
+  }, [expenses, budgets, categories, todayKey, monthPrefix, user, isHead]);
 
   const handleApprove = async (id: string) => {
     const res = await approveFlagged(id);
@@ -114,20 +125,40 @@ export default function HomeScreen() {
           />
         ) : null}
 
-        <Card tone="yellow">
+        <Card tone={budgetSummary.overspendPaise > 0 ? 'red' : 'yellow'}>
           <Text style={[styles.tag, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-            SPENT TODAY (IST)
+            {budgetSummary.hasBudgets
+              ? budgetSummary.overspendPaise > 0
+                ? 'OVER BUDGET BY'
+                : 'YOU CAN SPEND TODAY'
+              : 'SPENT TODAY (IST)'}
           </Text>
-          <Amount value={todayPaise / 100} size="hero" onAccentBackground />
+          <Amount
+            value={
+              (budgetSummary.hasBudgets
+                ? budgetSummary.overspendPaise > 0
+                  ? budgetSummary.overspendPaise
+                  : budgetSummary.dailySafeLimitPaise
+                : todayPaise) / 100
+            }
+            size="hero"
+            onAccentBackground
+          />
           <View style={styles.monthRow}>
             <Text style={[styles.monthLabel, { color: colors.onAccent, fontFamily: fonts.medium }]}>
               This month net:
             </Text>
-            <Amount value={monthPaise / 100} size="md" onAccentBackground />
+            <Amount value={budgetSummary.totalNetSpendPaise / 100} size="md" onAccentBackground />
           </View>
-          <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.regular }]}>
-            Set category budgets in Phase 7 to see your daily safe-to-spend limit.
-          </Text>
+          {notifications.length > 0 ? (
+            <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+              {notifications.length} budget alert{notifications.length > 1 ? 's' : ''} in Budget tab
+            </Text>
+          ) : !budgetSummary.hasBudgets ? (
+            <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.regular }]}>
+              Set monthly category budgets in the Budget tab to see your daily limit.
+            </Text>
+          ) : null}
         </Card>
 
         {flaggedOwn.length > 0 ? (

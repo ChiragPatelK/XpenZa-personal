@@ -46,7 +46,7 @@ The user can split a wrong merge.
 - Self-transfer and credit card bill payment: transfers, not expenses.
 - Refund or cashback: linked to an expense, reduces net spend, cannot exceed it.
 - Lending: in-family only; lender creates, borrower accepts or rejects, part repayments, pending balance, reminder. Never counted as spending or income.
-- Budgets: per category per calendar month for the family. Alert once at 80% and once at 100%. Safe-to-spend = total budgets minus this month's spend in budgeted categories, floor 0, show overspend separately.
+- Budgets: per category per calendar month, either for the whole family (visible only to Primary head and Co-head) or for a specific member (visible to that member and heads). Alert once at 80% and once at 100%. Safe-to-spend = total applicable budgets minus this month's spend in budgeted categories, floor 0, show overspend separately.
 - Bill reminders: personal; weekly, monthly or yearly; notify before due date.
 
 ### Insights
@@ -80,7 +80,7 @@ transfers(transaction_id, recipient_id, kind allowance|self|card_bill)
 documents(id, user_id, type, file_path)
 bill_items(id, document_id, transaction_id, name, amount)
 captures(id, user_id, transaction_id, document_id, channel, raw_text, reference_no, fingerprint)
-budgets(id, family_id, category_id, month, amount)
+budgets(id, family_id, member_id null=family, category_id, month, amount)
 loans(id, family_id, lender_id, borrower_id, amount, reason, due_date, status)
 loan_repayments(id, loan_id, transaction_id, amount, paid_at)
 bill_reminders(id, user_id, name, amount, frequency, next_due)
@@ -127,7 +127,7 @@ Payment -> SMS or shared screenshot -> parsed -> confident: saved and shown in t
 - Currency INR, stored as numeric(12,2). Times stored in UTC, shown in Asia/Kolkata. A month means a calendar month in that zone.
 - Expense totals = expenses minus linked refunds. Transfers, loans and repayments never count as income or expense.
 - Safe to spend = sum of this month's category budgets minus net expenses in those categories. Show a setup prompt if there are no budgets.
-- One budget per family, category and month. Alert once at 80% and once at 100%.
+- One budget per family, optional member (NULL = family-wide), category and month. Alert once at 80% and once at 100%.
 - Invite code: random, expires in 7 days, can be reset by the primary head.
 - A user in a family must leave before joining another. The primary head must transfer the role before leaving.
 - Loan states: pending, accepted, rejected, repaid. Only the borrower accepts or rejects. Repayments cannot exceed the balance.
@@ -140,11 +140,12 @@ Payment -> SMS or shared screenshot -> parsed -> confident: saved and shown in t
 | Others' entries (default) | view | view | none |
 | Others' entries ("everyone sees all") | view | view | view |
 | Others' private entries | amount only | amount only | amount only if visible |
-| Family budgets | manage | manage | view totals |
+| Family budgets (`member_id IS NULL`) | manage | manage | none |
+| Member budgets (`member_id = user`) | manage | manage | view own |
 | Members, invites, settings | manage | none | none |
 | Loans | own, view all | own, view all | own only |
 Income follows the same visibility as expenses. Only the owner edits an entry.
-Confirmed: members can view family budget totals only; both heads (primary head and co-head) can view all loans.
+Confirmed: family-wide budgets are visible only to Primary head and Co-head (not members); members view only budgets assigned to them; both heads (primary head and co-head) can view all loans.
 
 ## Capture rules
 - Every source produces the same draft: amount, type, date and time, vendor, category, payment method, reference number, confidence.
