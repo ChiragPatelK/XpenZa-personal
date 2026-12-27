@@ -3,7 +3,14 @@
 Family expense tracker for Android. MCA capstone. It must be a complete working app, not a demo.
 
 ## Stack
-React Native with Expo (development build), TypeScript, Supabase (PostgreSQL, Auth, Storage, Edge Functions), Gemini API (server side only), Android native modules for SMS and share, Jest.
+React Native with Expo (development build), TypeScript, Supabase (PostgreSQL, Auth, Storage, Edge Functions), server-side free-tier AI models (Groq, Gemini, Qwen via Edge Functions only; never enable billing), Android native modules for SMS and share, Jest.
+
+### AI models and fallback (Edge Functions only)
+- Model order is stored in Edge Function settings (`TEXT_MODEL_ORDER`, `IMAGE_MODEL_ORDER`), not hard-coded.
+- **Text (`TEXT_MODEL_ORDER`):** `groq:openai/gpt-oss-20b` → `gemini:gemini-3.5-flash-lite` → `gemini:gemini-3.6-flash` → `groq:openai/gpt-oss-120b`.
+- **Images (`IMAGE_MODEL_ORDER`, Phases 9–10):** `gemini:gemini-3.5-flash-lite` → `gemini:gemini-3.6-flash` → `qwen:qwen/qwen3.8-27b`.
+- At most **3 attempts** per request within a total time limit; fall back on timeout, `429`, `5xx`, or invalid output.
+- Every model goes through the exact same output validation. Log only model, status, and duration (never user text or keys). On total failure, keep user input and offer manual entry.
 
 ## Roles and privacy
 - One active family per user. Every member, children included, has their own phone and login.

@@ -101,6 +101,7 @@ function RootStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="join/[code]" options={{ headerShown: false }} />
         <Stack.Screen name="expense/add" options={{ headerShown: false }} />
+        <Stack.Screen name="expense/text" options={{ headerShown: false }} />
         <Stack.Screen name="expense/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
       </Stack>

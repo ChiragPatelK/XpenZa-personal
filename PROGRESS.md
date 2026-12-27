@@ -32,6 +32,11 @@
 - **Why this matters for the viva:** Merging stores `original_transaction_id` on `captures` and `bill_items` and `merged_into_id` on `transactions`, making every merge 100% reversible without losing receipts or bill items.
 
 ## Phase 7: Budgets and Dashboards
-- **What we built:** Monthly family category **Jars** (`app/(tabs)/budget.tsx`), safe-to-spend & daily limit (`You can spend ₹X today` on **Home** & **Budget**), Personal vs Family views, previous-month comparison, proportional **Treemap** spend map (`src/components/Treemap.tsx` in **Activity**), and database-driven 80%/100% budget alerts (`0009_budget_alerts.sql`).
+- **What we built:** Monthly family-wide (heads only) and member-specific category **Jars** (`app/(tabs)/budget.tsx`, `0010_member_budgets.sql`), safe-to-spend & daily limit (`You can spend ₹X today`), previous-month comparison, proportional **Treemap** spend map (`src/components/Treemap.tsx` in **Activity**), and database-driven 80%/100% budget alerts (`0009_budget_alerts.sql`).
 - **Privacy & Integrity:** Private entries are grouped into a separate `"Private"` total in family views and excluded from category jars and category alerts. Alerts are computed inside PostgreSQL triggers on `transactions` and `budgets`, firing at most once per threshold per category/month.
 - **Why this matters for the viva:** Safe-to-spend uses only budgeted categories (floor 0, overspend shown separately), and alert thresholds cannot be spoofed by the client.
+
+## Phase 8: Text Entry and Vendor Rules
+- **What we built:** Natural-language **Text entry** (`app/expense/text.tsx`) for English, Hindi, and Hinglish; server-side Gemini Edge Function (`supabase/functions/parse-expense-text/index.ts` using configurable `GEMINI_MODEL`, defaulting to `gemini-3.8-flash`); deterministic local fallback parser & vendor-rule priority matcher (`src/capture/textParser.ts`); and server-validated `save_captured_expense` & head-protected `save_vendor_rule` (`0011_text_capture_and_vendor_rules.sql`).
+- **Security & Reliability:** Prompt injection is mitigated by treating `<expense_text>` strictly as untrusted data; timeouts/rate limits fall back cleanly without losing user input; missing amounts are never guessed; and only family heads can modify an existing vendor rule.
+- **Why this matters for the viva:** Verified 30 English/Hindi/Hinglish sentences in automated tests (`text30.test.ts`), and the Gemini API key never leaves the Supabase Edge Function.

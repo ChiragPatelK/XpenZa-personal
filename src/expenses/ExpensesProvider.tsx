@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { formatAuthError } from '../auth/errors';
 import { useFamily } from '../family/FamilyProvider';
 import { supabase } from '../lib/supabase';
-import type { Capture, Category, QuickTemplate, Transaction } from '../types/database';
+import type { Capture, Category, QuickTemplate, Transaction, Vendor, VendorRule } from '../types/database';
 import { generateClientUuid, paiseToAmountString } from './money';
 
 export interface ExpenseListItem extends Transaction {
@@ -31,6 +31,8 @@ export interface SaveExpenseResult {
 interface ExpensesContextValue {
   expenses: ExpenseListItem[];
   categories: Category[];
+  vendors: Vendor[];
+  vendorRules: VendorRule[];
   templates: QuickTemplate[];
   loading: boolean;
   lastDeleted: ExpenseListItem | null;
@@ -55,6 +57,23 @@ interface ExpensesContextValue {
   splitTransaction: (keepId: string, captureId: string) => Promise<{ error: string | null }>;
   getTransactionCaptures: (transactionId: string) => Promise<Capture[]>;
   createCustomCategory: (name: string) => Promise<{ error: string | null }>;
+  saveCapturedExpense: (input: {
+    clientId: string;
+    amountPaise: number;
+    categoryId: string;
+    vendorId?: string | null;
+    occurredAtIso: string;
+    paymentMethod?: string | null;
+    note?: string | null;
+    isPrivate: boolean;
+    status: 'confirmed' | 'flagged';
+    channel: 'text' | 'sms' | 'screenshot' | 'bill_scan' | 'statement';
+  }) => Promise<{ id: string | null; error: string | null }>;
+  saveVendorRule: (
+    matchText: string,
+    vendorId: string | null,
+    categoryId: string
+  ) => Promise<{ error: string | null }>;
 }
 
 const ExpensesContext = createContext<ExpensesContextValue | null>(null);
@@ -65,6 +84,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
 
   const [rawTransactions, setRawTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [vendorRules, setVendorRules] = useState<VendorRule[]>([]);
   const [templates, setTemplates] = useState<QuickTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastDeleted, setLastDeleted] = useState<ExpenseListItem | null>(null);
@@ -73,6 +94,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     if (!user) {
       setRawTransactions([]);
       setCategories([]);
+      setVendors([]);
+      setVendorRules([]);
       setTemplates([]);
       setLoading(false);
       return;
@@ -80,19 +103,26 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
 
     setLoading(true);
     try {
-      const [{ data: catData }, { data: tplData }, { data: txData }] = await Promise.all([
-        supabase.from('categories').select('*').order('name', { ascending: true }),
-        supabase
-          .from('quick_templates')
-          .select('*')
-          .eq('user_id', user.id)
-          .order('label', { ascending: true }),
-        family
-          ? supabase.rpc('visible_transactions')
-          : Promise.resolve({ data: [] as Transaction[] }),
-      ]);
+      const [{ data: catData }, { data: vData }, { data: vrData }, { data: tplData }, { data: txData }] =
+        await Promise.all([
+          supabase.from('categories').select('*').order('name', { ascending: true }),
+          supabase.from('vendors').select('*').order('name', { ascending: true }),
+          family
+            ? supabase.from('vendor_rules').select('*').eq('family_id', family.id)
+            : Promise.resolve({ data: [] as VendorRule[] }),
+          supabase
+            .from('quick_templates')
+            .select('*')
+            .eq('user_id', user.id)
+            .order('label', { ascending: true }),
+          family
+            ? supabase.rpc('visible_transactions')
+            : Promise.resolve({ data: [] as Transaction[] }),
+        ]);
 
       setCategories((catData as Category[] | null) ?? []);
+      setVendors((vData as Vendor[] | null) ?? []);
+      setVendorRules((vrData as VendorRule[] | null) ?? []);
       setTemplates((tplData as QuickTemplate[] | null) ?? []);
 
       const activeTxs = ((txData as Transaction[] | null) ?? [])
@@ -402,10 +432,72 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     [user, refreshExpenses]
   );
 
+  const saveCapturedExpense = useCallback(
+    async (input: {
+      clientId: string;
+      amountPaise: number;
+      categoryId: string;
+      vendorId?: string | null;
+      occurredAtIso: string;
+      paymentMethod?: string | null;
+      note?: string | null;
+      isPrivate: boolean;
+      status: 'confirmed' | 'flagged';
+      channel: 'text' | 'sms' | 'screenshot' | 'bill_scan' | 'statement';
+    }): Promise<{ id: string | null; error: string | null }> => {
+      if (!user) return { id: null, error: 'Not signed in' };
+      try {
+        const { data, error } = await supabase.rpc('save_captured_expense', {
+          p_client_id: input.clientId,
+          p_amount: paiseToAmountString(input.amountPaise),
+          p_category_id: input.categoryId,
+          p_vendor_id: input.vendorId ?? null,
+          p_occurred_at: input.occurredAtIso,
+          p_payment_method: input.paymentMethod ?? null,
+          p_note: input.note ?? null,
+          p_is_private: input.isPrivate,
+          p_status: input.status,
+          p_channel: input.channel,
+        });
+        if (error || !data) return { id: null, error: formatAuthError(error ?? 'Save failed') };
+        await refreshExpenses();
+        return { id: (data as Transaction).id, error: null };
+      } catch (err) {
+        return { id: null, error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const saveVendorRule = useCallback(
+    async (
+      matchText: string,
+      vendorId: string | null,
+      categoryId: string
+    ): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase.rpc('save_vendor_rule', {
+          p_match_text: matchText,
+          p_vendor_id: vendorId,
+          p_category_id: categoryId,
+        });
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
   const value = useMemo<ExpensesContextValue>(
     () => ({
       expenses,
       categories,
+      vendors,
+      vendorRules,
       templates,
       loading,
       lastDeleted,
@@ -423,10 +515,14 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       splitTransaction,
       getTransactionCaptures,
       createCustomCategory,
+      saveCapturedExpense,
+      saveVendorRule,
     }),
     [
       expenses,
       categories,
+      vendors,
+      vendorRules,
       templates,
       loading,
       lastDeleted,
@@ -443,6 +539,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       splitTransaction,
       getTransactionCaptures,
       createCustomCategory,
+      saveCapturedExpense,
+      saveVendorRule,
     ]
   );
 
