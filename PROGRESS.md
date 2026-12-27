@@ -17,6 +17,11 @@
 - **Why this matters for the viva:** Sessions are stored encrypted on Android (`SecureStore`) rather than plaintext `AsyncStorage`, and only the public anon key is in `.env.local` (never the service-role key).
 
 ## Phase 4: Family
-- **What we built:** `0006_family_rpcs.sql` (`SECURITY DEFINER` RPCs with `auth.uid()` role checks, safe `search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC, anon`, and wrong-invite rate limiting via `invite_attempts`), `FamilyProvider.tsx`, `app/(tabs)/family.tsx`, and deep-link confirmation (`app/join/[code].tsx`).
-- **Privacy & Leaving:** Leaving or being removed sets `left_at = now()`, immediately revoking all RLS access to family data while preserving past expense amounts in family history and scrubbing private details (`note`, `vendor_id`, `category_id`, `payment_method`).
+- **What we built:** `0006_family_rpcs.sql` (`SECURITY DEFINER` RPCs with `auth.uid()` role checks, safe `search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC, anon`, and wrong-invite rate limiting via `invite_attempts`), `FamilyProvider.tsx`, `app/(tabs)/family.tsx`, and deep-link confirmation (`app/join/[code].tsx` with `https://xpenza.app/join/<CODE>`).
+- **Privacy & Leaving:** Leaving or being removed sets `left_at = now()`, immediately revoking all RLS access to family data while preserving past expense amounts in family history and scrubbing private details.
 - **Why this matters for the viva:** Invites are never exposed to non-heads via table `SELECT`, repeated brute-force guesses are locked for 15 minutes after 5 wrong attempts, and deep links always ask for user confirmation before joining.
+
+## Phase 5: Manual Expenses
+- **What we built:** Manual expense entry (`app/expense/add.tsx`), details/edit/soft-delete with Undo (`app/expense/[id].tsx`), live `Activity` feed (`app/(tabs)/activity.tsx`), `ExpensesProvider.tsx`, integer-paise money helpers (`src/expenses/money.ts`), and `0007_expense_security.sql`.
+- **Security & Reliability:** `save_manual_expense` uses `client_id` idempotency so double-taps/retries never duplicate entries; `prevent_transaction_owner_change` + RLS enforce owner-only edits/deletes; `documents` storage policies block others (heads included) from opening private receipts; and failed photo uploads or denied permissions never lose the saved expense.
+- **Why this matters for the viva:** Financial amounts are parsed as integer paise (`19.99` → `1999`) to avoid IEEE-754 rounding bugs before storing in PostgreSQL `numeric(12,2)`.

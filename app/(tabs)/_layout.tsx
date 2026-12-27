@@ -8,6 +8,7 @@ import {
   TabKey,
   Toast,
 } from '../../src/components';
+import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 function pathToTab(pathname: string): TabKey {
@@ -21,6 +22,7 @@ export default function TabsLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const { theme } = useTheme();
+  const { lastDeleted, undoLastDelete, clearLastDeleted } = useExpenses();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -34,8 +36,12 @@ export default function TabsLayout() {
     }
   };
 
-  const handleSelectCapture = (_action: CaptureAction, label: string) => {
+  const handleSelectCapture = (action: CaptureAction, label: string) => {
     setSheetOpen(false);
+    if (action === 'cash') {
+      router.push('/expense/add');
+      return;
+    }
     setToastMessage(`${label} opens in its capture phase.`);
   };
 
@@ -57,7 +63,18 @@ export default function TabsLayout() {
         <Tabs.Screen name="family" options={{ title: 'Family' }} />
       </Tabs>
 
-      {toastMessage ? (
+      {lastDeleted ? (
+        <View style={styles.toastOverlay}>
+          <Toast
+            visible
+            tone="green"
+            message={`Deleted ₹${lastDeleted.amount}`}
+            actionLabel="Undo"
+            onAction={() => void undoLastDelete()}
+            onDismiss={clearLastDeleted}
+          />
+        </View>
+      ) : toastMessage ? (
         <View style={styles.toastOverlay}>
           <Toast
             visible

@@ -1,0 +1,349 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../auth/AuthProvider';
+import { formatAuthError } from '../auth/errors';
+import { useFamily } from '../family/FamilyProvider';
+import { supabase } from '../lib/supabase';
+import type { Category, QuickTemplate, Transaction } from '../types/database';
+import { generateClientUuid, paiseToAmountString } from './money';
+
+export interface ExpenseListItem extends Transaction {
+  category_name: string | null;
+  owner_name: string;
+}
+
+export interface SaveExpenseInput {
+  clientId: string;
+  amountPaise: number;
+  categoryId: string;
+  occurredAtIso: string;
+  paymentMethod?: string;
+  note?: string;
+  isPrivate: boolean;
+  receiptUri?: string | null;
+}
+
+export interface SaveExpenseResult {
+  id: string | null;
+  error: string | null;
+  receiptWarning?: string | null;
+}
+
+interface ExpensesContextValue {
+  expenses: ExpenseListItem[];
+  categories: Category[];
+  templates: QuickTemplate[];
+  loading: boolean;
+  lastDeleted: ExpenseListItem | null;
+  refreshExpenses: () => Promise<void>;
+  addExpense: (input: SaveExpenseInput) => Promise<SaveExpenseResult>;
+  updateExpense: (
+    id: string,
+    patch: Omit<SaveExpenseInput, 'clientId' | 'receiptUri'>
+  ) => Promise<{ error: string | null }>;
+  softDeleteExpense: (id: string) => Promise<{ error: string | null }>;
+  undoLastDelete: () => Promise<{ error: string | null }>;
+  clearLastDeleted: () => void;
+  saveQuickTemplate: (
+    label: string,
+    amountPaise: number,
+    categoryId: string
+  ) => Promise<{ error: string | null }>;
+  getSignedReceiptUrl: (transactionId: string) => Promise<string | null>;
+}
+
+const ExpensesContext = createContext<ExpensesContextValue | null>(null);
+
+export function ExpensesProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { family, members } = useFamily();
+
+  const [rawTransactions, setRawTransactions] = useState<Transaction[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [templates, setTemplates] = useState<QuickTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [lastDeleted, setLastDeleted] = useState<ExpenseListItem | null>(null);
+
+  const refreshExpenses = useCallback(async () => {
+    if (!user) {
+      setRawTransactions([]);
+      setCategories([]);
+      setTemplates([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const [{ data: catData }, { data: tplData }, { data: txData }] = await Promise.all([
+        supabase.from('categories').select('*').order('name', { ascending: true }),
+        supabase
+          .from('quick_templates')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('label', { ascending: true }),
+        family
+          ? supabase.rpc('visible_transactions')
+          : Promise.resolve({ data: [] as Transaction[] }),
+      ]);
+
+      setCategories((catData as Category[] | null) ?? []);
+      setTemplates((tplData as QuickTemplate[] | null) ?? []);
+
+      const activeTxs = ((txData as Transaction[] | null) ?? [])
+        .filter((t) => !t.deleted_at)
+        .sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime());
+
+      setRawTransactions(activeTxs);
+    } finally {
+      setLoading(false);
+    }
+  }, [user, family]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void refreshExpenses();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [refreshExpenses]);
+
+  const expenses = useMemo<ExpenseListItem[]>(() => {
+    const catMap = new Map(categories.map((c) => [c.id, c.name]));
+    const memberMap = new Map(members.map((m) => [m.user_id, m.profile_name]));
+
+    return rawTransactions.map((tx) => ({
+      ...tx,
+      amount: Number(tx.amount),
+      category_name: tx.category_id ? (catMap.get(tx.category_id) ?? 'Other') : null,
+      owner_name: memberMap.get(tx.user_id) ?? (tx.user_id === user?.id ? 'You' : 'Member'),
+    }));
+  }, [rawTransactions, categories, members, user?.id]);
+
+  const addExpense = useCallback(
+    async (input: SaveExpenseInput): Promise<SaveExpenseResult> => {
+      if (!user) return { id: null, error: 'Not signed in' };
+      try {
+        const amountStr = paiseToAmountString(input.amountPaise);
+        const { data, error } = await supabase.rpc('save_manual_expense', {
+          p_client_id: input.clientId || generateClientUuid(),
+          p_amount: amountStr,
+          p_category_id: input.categoryId,
+          p_occurred_at: input.occurredAtIso,
+          p_payment_method: input.paymentMethod ?? null,
+          p_note: input.note ?? null,
+          p_is_private: input.isPrivate,
+        });
+
+        if (error || !data) {
+          return { id: null, error: formatAuthError(error ?? 'Could not save expense') };
+        }
+
+        const savedTx = data as Transaction;
+        let receiptWarning: string | null = null;
+
+        if (input.receiptUri) {
+          try {
+            const response = await fetch(input.receiptUri);
+            const buffer = await response.arrayBuffer();
+            const filePath = `${user.id}/${savedTx.id}-${Date.now()}.jpg`;
+
+            const { error: uploadErr } = await supabase.storage
+              .from('documents')
+              .upload(filePath, buffer, { contentType: 'image/jpeg', upsert: false });
+
+            if (uploadErr) {
+              receiptWarning = 'Expense saved, but receipt photo could not be uploaded.';
+            } else {
+              const { data: docData, error: docErr } = await supabase
+                .from('documents')
+                .insert({ user_id: user.id, type: 'receipt', file_path: filePath })
+                .select('id')
+                .single();
+
+              if (!docErr && docData) {
+                await supabase
+                  .from('captures')
+                  .update({ document_id: (docData as { id: string }).id })
+                  .eq('transaction_id', savedTx.id)
+                  .eq('user_id', user.id);
+              }
+            }
+          } catch {
+            receiptWarning = 'Expense saved, but receipt photo could not be uploaded.';
+          }
+        }
+
+        await refreshExpenses();
+        return { id: savedTx.id, error: null, receiptWarning };
+      } catch (err) {
+        return { id: null, error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const updateExpense = useCallback(
+    async (
+      id: string,
+      patch: Omit<SaveExpenseInput, 'clientId' | 'receiptUri'>
+    ): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase
+          .from('transactions')
+          .update({
+            amount: paiseToAmountString(patch.amountPaise),
+            category_id: patch.categoryId,
+            occurred_at: patch.occurredAtIso,
+            payment_method: patch.paymentMethod?.trim() || null,
+            note: patch.note?.trim() || null,
+            is_private: patch.isPrivate,
+          })
+          .eq('id', id)
+          .eq('user_id', user.id);
+
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const softDeleteExpense = useCallback(
+    async (id: string): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      const target = expenses.find((e) => e.id === id) ?? null;
+      try {
+        const { error } = await supabase
+          .from('transactions')
+          .update({ deleted_at: new Date().toISOString() })
+          .eq('id', id)
+          .eq('user_id', user.id);
+
+        if (error) return { error: formatAuthError(error) };
+        setLastDeleted(target);
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, expenses, refreshExpenses]
+  );
+
+  const undoLastDelete = useCallback(async (): Promise<{ error: string | null }> => {
+    if (!user || !lastDeleted) return { error: null };
+    try {
+      const { error } = await supabase
+        .from('transactions')
+        .update({ deleted_at: null })
+        .eq('id', lastDeleted.id)
+        .eq('user_id', user.id);
+
+      if (error) return { error: formatAuthError(error) };
+      setLastDeleted(null);
+      await refreshExpenses();
+      return { error: null };
+    } catch (err) {
+      return { error: formatAuthError(err) };
+    }
+  }, [user, lastDeleted, refreshExpenses]);
+
+  const saveQuickTemplate = useCallback(
+    async (label: string, amountPaise: number, categoryId: string): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase.from('quick_templates').insert({
+          user_id: user.id,
+          label: label.trim(),
+          amount: paiseToAmountString(amountPaise),
+          category_id: categoryId,
+        });
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
+  const getSignedReceiptUrl = useCallback(
+    async (transactionId: string): Promise<string | null> => {
+      if (!user) return null;
+      const { data: cap } = await supabase
+        .from('captures')
+        .select('document_id')
+        .eq('transaction_id', transactionId)
+        .eq('user_id', user.id)
+        .not('document_id', 'is', null)
+        .limit(1)
+        .maybeSingle();
+
+      const docId = (cap as { document_id?: string | null } | null)?.document_id;
+      if (!docId) return null;
+
+      const { data: doc } = await supabase
+        .from('documents')
+        .select('file_path')
+        .eq('id', docId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      const filePath = (doc as { file_path?: string } | null)?.file_path;
+      if (!filePath) return null;
+
+      const { data: signed } = await supabase.storage
+        .from('documents')
+        .createSignedUrl(filePath, 300);
+
+      return signed?.signedUrl ?? null;
+    },
+    [user]
+  );
+
+  const value = useMemo<ExpensesContextValue>(
+    () => ({
+      expenses,
+      categories,
+      templates,
+      loading,
+      lastDeleted,
+      refreshExpenses,
+      addExpense,
+      updateExpense,
+      softDeleteExpense,
+      undoLastDelete,
+      clearLastDeleted: () => setLastDeleted(null),
+      saveQuickTemplate,
+      getSignedReceiptUrl,
+    }),
+    [
+      expenses,
+      categories,
+      templates,
+      loading,
+      lastDeleted,
+      refreshExpenses,
+      addExpense,
+      updateExpense,
+      softDeleteExpense,
+      undoLastDelete,
+      saveQuickTemplate,
+      getSignedReceiptUrl,
+    ]
+  );
+
+  return <ExpensesContext.Provider value={value}>{children}</ExpensesContext.Provider>;
+}
+
+export function useExpenses(): ExpensesContextValue {
+  const ctx = useContext(ExpensesContext);
+  if (!ctx) {
+    throw new Error('useExpenses must be used within an ExpensesProvider');
+  }
+  return ctx;
+}

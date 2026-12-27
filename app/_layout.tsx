@@ -17,6 +17,7 @@ import {
 } from '@expo-google-fonts/noto-sans-devanagari';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { ExpensesProvider } from '../src/expenses/ExpensesProvider';
 import { FamilyProvider, useFamily } from '../src/family/FamilyProvider';
 import { extractInviteCodeFromUrl } from '../src/family/invite';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
@@ -98,6 +99,8 @@ function RootStack() {
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="join/[code]" options={{ headerShown: false }} />
+        <Stack.Screen name="expense/add" options={{ headerShown: false }} />
+        <Stack.Screen name="expense/[id]" options={{ headerShown: false }} />
       </Stack>
     </>
   );
@@ -128,7 +131,9 @@ export default function RootLayout() {
       <ThemeProvider>
         <AuthProvider>
           <FamilyProvider>
-            <RootStack />
+            <ExpensesProvider>
+              <RootStack />
+            </ExpensesProvider>
           </FamilyProvider>
         </AuthProvider>
       </ThemeProvider>

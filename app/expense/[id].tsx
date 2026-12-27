@@ -1,0 +1,258 @@
+import React, { useEffect, useState } from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ArrowLeft, Check, Lock, Trash2 } from 'lucide-react-native';
+import { useAuth } from '../../src/auth/AuthProvider';
+import { Amount, Button, Card, Chip, EmptyState, Input, Toast } from '../../src/components';
+import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import {
+  formatIstDateTime,
+  paiseToAmountString,
+  amountNumberToPaise,
+  parseAmountToPaise,
+} from '../../src/expenses/money';
+import { useTheme } from '../../src/theme/ThemeProvider';
+
+const PAYMENT_TAGS = ['UPI', 'Cash', 'Card', 'Bank'] as const;
+
+export default function ExpenseDetailsScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { theme } = useTheme();
+  const { colors, fonts, spacing } = theme;
+  const { user } = useAuth();
+  const { expenses, categories, updateExpense, softDeleteExpense, getSignedReceiptUrl } =
+    useExpenses();
+
+  const item = expenses.find((e) => e.id === id);
+  const isOwner = Boolean(item && user && item.user_id === user.id);
+
+  const [amountText, setAmountText] = useState(
+    item ? paiseToAmountString(amountNumberToPaise(item.amount)) : ''
+  );
+  const [categoryId, setCategoryId] = useState(item?.category_id ?? '');
+  const [paymentMethod, setPaymentMethod] = useState(item?.payment_method ?? 'UPI');
+  const [note, setNote] = useState(item?.note ?? '');
+  const [isPrivate, setIsPrivate] = useState(Boolean(item?.is_private));
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
+
+  useEffect(() => {
+    if (!item || !isOwner) return;
+    void getSignedReceiptUrl(item.id).then(setReceiptUrl);
+  }, [item, isOwner, getSignedReceiptUrl]);
+
+  if (!item) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <View style={{ padding: spacing.lg }}>
+          <EmptyState
+            title="Expense not found"
+            description="It may have been deleted."
+            actionLabel="Back"
+            onAction={() => router.back()}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const handleUpdate = async () => {
+    const paise = parseAmountToPaise(amountText);
+    if (!paise) {
+      setToast({ message: 'Enter a valid amount above ₹0', tone: 'red' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await updateExpense(item.id, {
+        amountPaise: paise,
+        categoryId: categoryId || item.category_id || categories[0]?.id || '',
+        occurredAtIso: item.occurred_at,
+        paymentMethod,
+        note,
+        isPrivate,
+      });
+      if (res.error) setToast({ message: res.error, tone: 'red' });
+      else {
+        setToast({ message: 'Expense updated', tone: 'green' });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      const res = await softDeleteExpense(item.id);
+      if (res.error) {
+        setToast({ message: res.error, tone: 'red' });
+      } else {
+        router.back();
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scroll,
+          { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+        ]}
+      >
+        <View style={styles.headerRow}>
+          <Button
+            label="Back"
+            variant="surface"
+            icon={<ArrowLeft size={18} color={colors.text} strokeWidth={2.5} />}
+            onPress={() => router.back()}
+          />
+          <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
+            Expense details
+          </Text>
+        </View>
+
+        {toast ? (
+          <Toast
+            visible
+            message={toast.message}
+            tone={toast.tone}
+            onDismiss={() => setToast(null)}
+          />
+        ) : null}
+
+        <Card tone="yellow">
+          <Amount value={item.amount} size="hero" onAccentBackground />
+          <Text style={[styles.meta, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+            {item.owner_name} · {formatIstDateTime(item.occurred_at)}
+          </Text>
+        </Card>
+
+        {!isOwner ? (
+          <Card tone="surface">
+            <View style={{ gap: spacing.sm }}>
+              {item.is_private ? (
+                <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                  Private expense — only the amount is visible to family members and heads.
+                </Text>
+              ) : (
+                <>
+                  <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.bold }]}>
+                    Category: {item.category_name ?? 'Uncategorised'}
+                  </Text>
+                  {item.payment_method ? (
+                    <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.regular }]}>
+                      Paid via: {item.payment_method}
+                    </Text>
+                  ) : null}
+                  {item.note ? (
+                    <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.regular }]}>
+                      Note: {item.note}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+              <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.regular }]}>
+                Only the owner can edit or delete this entry.
+              </Text>
+            </View>
+          </Card>
+        ) : (
+          <Card tone="surface">
+            <View style={{ gap: spacing.md }}>
+              <Input
+                label="Amount (₹)"
+                value={amountText}
+                onChangeText={setAmountText}
+                keyboardType="decimal-pad"
+              />
+
+              <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
+                Category
+              </Text>
+              <View style={styles.wrapRow}>
+                {categories.map((cat) => (
+                  <Chip
+                    key={cat.id}
+                    label={cat.name}
+                    tone="blue"
+                    selected={categoryId === cat.id}
+                    onPress={() => setCategoryId(cat.id)}
+                  />
+                ))}
+              </View>
+
+              <View style={styles.wrapRow}>
+                {PAYMENT_TAGS.map((tag) => (
+                  <Chip
+                    key={tag}
+                    label={tag}
+                    tone="green"
+                    selected={paymentMethod === tag}
+                    onPress={() => setPaymentMethod(tag)}
+                  />
+                ))}
+              </View>
+
+              <Input label="Note" value={note} onChangeText={setNote} />
+
+              <Chip
+                label={isPrivate ? 'Private: amount only to others' : 'Visible to family'}
+                tone="pink"
+                selected={isPrivate}
+                icon={
+                  <Lock
+                    size={16}
+                    color={isPrivate ? colors.onAccent : colors.text}
+                    strokeWidth={2.5}
+                  />
+                }
+                onPress={() => setIsPrivate((prev) => !prev)}
+              />
+
+              {receiptUrl ? (
+                <Image source={{ uri: receiptUrl }} style={styles.receiptImage} />
+              ) : null}
+
+              <Button
+                label="Save changes"
+                variant="primary"
+                fullWidth
+                loading={saving}
+                icon={<Check size={18} color={colors.onAccent} strokeWidth={2.5} />}
+                onPress={handleUpdate}
+              />
+
+              <Button
+                label="Delete expense"
+                variant="red"
+                fullWidth
+                loading={saving}
+                icon={<Trash2 size={18} color={colors.onAccent} strokeWidth={2.5} />}
+                onPress={handleDelete}
+              />
+            </View>
+          </Card>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1 },
+  scroll: { flexGrow: 1 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  title: { fontSize: 24 },
+  meta: { fontSize: 14, marginTop: 4, lineHeight: 20 },
+  label: { fontSize: 14 },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  receiptImage: { width: '100%', height: 220, borderRadius: 6, borderWidth: 2, borderColor: '#111111' },
+});
