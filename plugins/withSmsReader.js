@@ -20,7 +20,7 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
   override fun getName(): String = "XpenZaSmsReader"
 
   @ReactMethod
-  fun readInboxSms(sinceMs: Double, maxCount: Int, beforeMs: Double, promise: Promise) {
+  fun readInboxSms(sinceMs: Double, maxCount: Int, beforeMs: Double, beforeId: String, promise: Promise) {
     val granted = ContextCompat.checkSelfPermission(
       reactContext,
       Manifest.permission.READ_SMS
@@ -36,11 +36,18 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
     val uri = Uri.parse("content://sms/inbox")
     val projection = arrayOf("_id", "address", "body", "date")
     val hasBefore = beforeMs > 0.0
-    val selection = if (hasBefore) "date >= ? AND date <= ?" else "date >= ?"
-    val selectionArgs = if (hasBefore) {
-      arrayOf(sinceMs.toLong().toString(), beforeMs.toLong().toString())
-    } else {
-      arrayOf(sinceMs.toLong().toString())
+    val hasBeforeId = hasBefore && beforeId.isNotBlank()
+    val beforeMsStr = beforeMs.toLong().toString()
+    val sinceMsStr = sinceMs.toLong().toString()
+    val selection = when {
+      hasBeforeId -> "date >= ? AND (date < ? OR (date = ? AND CAST(_id AS INTEGER) < ?))"
+      hasBefore -> "date >= ? AND date < ?"
+      else -> "date >= ?"
+    }
+    val selectionArgs = when {
+      hasBeforeId -> arrayOf(sinceMsStr, beforeMsStr, beforeMsStr, beforeId)
+      hasBefore -> arrayOf(sinceMsStr, beforeMsStr)
+      else -> arrayOf(sinceMsStr)
     }
 
     try {
@@ -49,7 +56,7 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
         projection,
         selection,
         selectionArgs,
-        "date DESC, _id DESC"
+        "date DESC, CAST(_id AS INTEGER) DESC"
       )?.use { cursor ->
         val idxId = cursor.getColumnIndex("_id")
         val idxAddr = cursor.getColumnIndex("address")

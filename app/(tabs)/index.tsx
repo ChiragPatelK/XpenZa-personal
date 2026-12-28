@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Lock, Settings, Sparkles, Wallet } from 'lucide-react-native';
+import { Lock, Settings, Wallet } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
-import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
-import { Amount, Button, Card, EmptyState, Toast } from '../../src/components';
+import { compareMonthsPaise, computeBudgetDashboard, getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
+import { Amount, Button, Card, EmptyState, Toast, WalletStack, WalletStackCard } from '../../src/components';
+import { formatInr } from '../../src/components/Amount';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
   calculateTotalsPaise,
@@ -101,12 +102,6 @@ export default function HomeScreen() {
             </Text>
           </View>
           <View style={styles.headerActions}>
-            <Button
-              label="Ask AI"
-              variant="blue"
-              icon={<Sparkles size={18} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={() => router.push('/ask-ai')}
-            />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Profile and settings"
@@ -117,14 +112,14 @@ export default function HomeScreen() {
                 {
                   backgroundColor: colors.surface,
                   borderColor: colors.border,
-                  borderWidth: theme.borders.thick,
+                  borderWidth: theme.borders.thin,
                   borderRadius: theme.radii.md,
                   minWidth: theme.touchTarget.minSize,
                   minHeight: theme.touchTarget.minSize,
                 },
               ]}
             >
-              <Settings size={22} color={colors.text} strokeWidth={2.5} />
+              <Settings size={20} color={colors.text} strokeWidth={2} />
             </Pressable>
           </View>
         </View>
@@ -138,40 +133,123 @@ export default function HomeScreen() {
           />
         ) : null}
 
-        <Card tone={budgetSummary.overspendPaise > 0 ? 'red' : 'yellow'}>
-          <Text style={[styles.tag, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-            {budgetSummary.hasBudgets
-              ? budgetSummary.overspendPaise > 0
-                ? 'OVER BUDGET BY'
-                : 'YOU CAN SPEND TODAY'
-              : 'SPENT TODAY (IST)'}
-          </Text>
-          <Amount
-            value={
-              (budgetSummary.hasBudgets
-                ? budgetSummary.overspendPaise > 0
+        {(() => {
+          const prevMonthKey = getPreviousMonthKey(monthPrefix);
+          const prevSummary = computeBudgetDashboard({
+            transactions: expenses,
+            budgets: [],
+            categories,
+            monthKey: prevMonthKey,
+            scope: isHead ? 'family' : 'personal',
+            currentUserId: user?.id ?? null,
+          });
+          const cmp = compareMonthsPaise(
+            budgetSummary.totalNetSpendPaise,
+            prevSummary.totalNetSpendPaise
+          );
+          const monthLabel = new Intl.DateTimeFormat('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            month: 'long',
+            year: 'numeric',
+          }).format(new Date());
+          const cmpText =
+            cmp.percentChange === null
+              ? 'First tracked month'
+              : cmp.percentChange === 0
+                ? 'Same as last month'
+                : `${Math.abs(cmp.percentChange)}% ${cmp.percentChange < 0 ? 'less' : 'more'} than last month`;
+
+          const walletCards: WalletStackCard[] = [
+            {
+              id: 'family-spending',
+              eyebrow: monthLabel,
+              title: isHead ? 'Family spending' : 'Your spending',
+              amountText: formatInr(budgetSummary.totalNetSpendPaise / 100),
+              subtitle: cmpText,
+              tone: 'primary',
+            },
+          ];
+
+          if (budgetSummary.hasBudgets) {
+            walletCards.push({
+              id: 'monthly-budget',
+              eyebrow: 'Monthly budget',
+              title: budgetSummary.overspendPaise > 0 ? 'Over budget' : 'Safe to spend',
+              amountText: formatInr(
+                (budgetSummary.overspendPaise > 0
                   ? budgetSummary.overspendPaise
-                  : budgetSummary.dailySafeLimitPaise
-                : todayPaise) / 100
-            }
-            size="hero"
-            onAccentBackground
-          />
-          <View style={styles.monthRow}>
-            <Text style={[styles.monthLabel, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-              This month net:
-            </Text>
-            <Amount value={budgetSummary.totalNetSpendPaise / 100} size="md" onAccentBackground />
+                  : budgetSummary.safeToSpendPaise) / 100
+              ),
+              subtitle: `Total budget ${formatInr(budgetSummary.totalBudgetPaise / 100)} · ${budgetSummary.daysLeftInMonth} days left`,
+              tone: 'secondary',
+              actionLabel: 'Open Budget',
+              onPressAction: () => router.push('/(tabs)/budget'),
+            });
+          }
+
+          if (upcomingBills.length > 0) {
+            const nextDue = upcomingBills[0];
+            walletCards.push({
+              id: 'upcoming-bills',
+              eyebrow: `${upcomingBills.length} upcoming bill${upcomingBills.length > 1 ? 's' : ''}`,
+              title: nextDue.name,
+              amountText: formatInr(Number(nextDue.amount)),
+              subtitle: `Due ${nextDue.next_due}`,
+              tone: 'neutral',
+            });
+          }
+
+          return <WalletStack cards={walletCards} />;
+        })()}
+
+        <Card tone="surface">
+          <View style={styles.dailyGrid}>
+            <View style={styles.dailyCol}>
+              <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                Today&apos;s spending
+              </Text>
+              <Amount value={todayPaise / 100} size="lg" />
+            </View>
+            <View style={[styles.dailyDivider, { backgroundColor: colors.border }]} />
+            <View style={styles.dailyCol}>
+              <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                {budgetSummary.hasBudgets
+                  ? budgetSummary.overspendPaise > 0
+                    ? 'Over budget'
+                    : 'Left today'
+                  : 'Budget'}
+              </Text>
+              {budgetSummary.hasBudgets ? (
+                <Amount
+                  value={
+                    (budgetSummary.overspendPaise > 0
+                      ? budgetSummary.overspendPaise
+                      : budgetSummary.dailySafeLimitPaise) / 100
+                  }
+                  size="lg"
+                  polarity={budgetSummary.overspendPaise > 0 ? 'expense' : 'income'}
+                />
+              ) : (
+                <Pressable onPress={() => router.push('/(tabs)/budget')}>
+                  <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                    Set budget
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            {budgetAlertCount > 0 ? (
+              <View style={styles.rowBetween}>
+                <Text style={[styles.itemSub, { color: colors.textMuted, fontFamily: fonts.medium, flex: 1 }]}>
+                  {budgetAlertCount} budget alert{budgetAlertCount > 1 ? 's' : ''}
+                </Text>
+                <Pressable onPress={() => router.push('/(tabs)/budget')}>
+                  <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                    Review
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
-          {budgetAlertCount > 0 ? (
-            <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-              {budgetAlertCount} budget alert{budgetAlertCount > 1 ? 's' : ''} in Budget tab
-            </Text>
-          ) : !budgetSummary.hasBudgets ? (
-            <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.regular }]}>
-              Set monthly category budgets in the Budget tab to see your daily limit.
-            </Text>
-          ) : null}
         </Card>
 
         {offlineCounts.pending + offlineCounts.failed > 0 ? (
@@ -272,9 +350,18 @@ export default function HomeScreen() {
         ) : null}
 
         <View style={{ gap: spacing.md }}>
-          <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-            Day timeline
-          </Text>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+              Recent activity
+            </Text>
+            {expenses.length > 0 ? (
+              <Pressable onPress={() => router.push('/(tabs)/activity')}>
+                <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                  View all
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
 
           {dayGroups.length === 0 ? (
             <EmptyState
@@ -290,54 +377,58 @@ export default function HomeScreen() {
             />
           ) : (
             dayGroups.map((group) => (
-              <View key={group.dateKey} style={{ gap: spacing.sm }}>
+              <View key={group.dateKey} style={{ gap: spacing.xs }}>
                 <View style={styles.dayHeader}>
-                  <Text style={[styles.dayLabel, { color: colors.text, fontFamily: fonts.bold }]}>
+                  <Text style={[styles.dayLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
                     {group.label}
                   </Text>
                   <Amount value={group.dayNetExpensePaise / 100} size="sm" polarity="expense" showSign />
                 </View>
-                {group.items.map((item) => {
-                  const masked = isMaskedPrivateEntry(item, user?.id ?? null);
-                  return (
-                    <Pressable
-                      key={item.id}
-                      onPress={() =>
-                        router.push({ pathname: '/expense/[id]', params: { id: item.id } })
-                      }
-                    >
-                      <Card tone="surface">
+                <Card tone="surface" padded={false}>
+                  {group.items.map((item, idx) => {
+                    const masked = isMaskedPrivateEntry(item, user?.id ?? null);
+                    const pres = getTransactionPresentation(item);
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() =>
+                          router.push({ pathname: '/expense/[id]', params: { id: item.id } })
+                        }
+                        style={[
+                          styles.txRow,
+                          {
+                            paddingHorizontal: spacing.lg,
+                            paddingVertical: spacing.md,
+                            borderTopWidth: idx > 0 ? 1 : 0,
+                            borderTopColor: colors.border,
+                          },
+                        ]}
+                      >
                         <View style={styles.rowBetween}>
                           <View style={{ flex: 1 }}>
                             <View style={styles.titleRow}>
                               <Text style={[styles.itemTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                                {masked ? 'Private expense' : (item.category_name ?? 'Uncategorised')}
+                                {masked ? 'Private expense' : (!masked && item.note ? item.note : (item.category_name ?? 'Uncategorised'))}
                               </Text>
                               {item.is_private ? (
-                                <Lock size={14} color={colors.textMuted} strokeWidth={2.5} />
+                                <Lock size={14} color={colors.textMuted} strokeWidth={2} />
                               ) : null}
                             </View>
                             <Text style={[styles.itemSub, { color: colors.textMuted, fontFamily: fonts.regular }]}>
-                              {item.owner_name} · {formatIstDateTime(item.occurred_at)}
-                              {!masked && item.note ? ` · ${item.note}` : ''}
+                              {masked ? item.owner_name : `${item.category_name ?? 'Other'} · ${item.owner_name}`} · {formatIstDateTime(item.occurred_at)}
                             </Text>
                           </View>
-                          {(() => {
-                            const pres = getTransactionPresentation(item);
-                            return (
-                              <Amount
-                                value={item.amount}
-                                size="md"
-                                polarity={pres.polarity}
-                                showSign={pres.showSign}
-                              />
-                            );
-                          })()}
+                          <Amount
+                            value={item.amount}
+                            size="md"
+                            polarity={pres.polarity}
+                            showSign={pres.showSign}
+                          />
                         </View>
-                      </Card>
-                    </Pressable>
-                  );
-                })}
+                      </Pressable>
+                    );
+                  })}
+                </Card>
               </View>
             ))
           )}
@@ -372,4 +463,9 @@ const styles = StyleSheet.create({
   itemTitle: { fontSize: 16 },
   itemSub: { fontSize: 13, marginTop: 2 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dailyGrid: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  dailyCol: { flex: 1, gap: 4 },
+  dailyDivider: { width: 1, height: 42 },
+  actionLinkText: { fontSize: 15 },
+  txRow: {},
 });

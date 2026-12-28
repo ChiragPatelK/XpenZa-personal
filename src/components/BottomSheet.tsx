@@ -34,11 +34,9 @@ export function BottomSheet({
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.background,
-              borderColor: colors.border,
-              borderWidth: borders.thick,
-              borderTopLeftRadius: radii.lg,
-              borderTopRightRadius: radii.lg,
+              backgroundColor: colors.surface,
+              borderTopLeftRadius: radii.xl,
+              borderTopRightRadius: radii.xl,
               paddingBottom: spacing.xl,
             },
           ]}

@@ -25,7 +25,7 @@ export function formatInr(value: number, showSign = false, polarity: AmountPolar
   const prefix =
     showSign || value < 0
       ? polarity === 'expense' || value < 0
-        ? '-'
+        ? '−'
         : polarity === 'income'
           ? '+'
           : ''
@@ -49,12 +49,12 @@ export function Amount({
   const fontSizeMap: Record<AmountSize, number> = {
     hero: 36,
     lg: 26,
-    md: 18,
-    sm: 15,
+    md: 17,
+    sm: 14,
   };
 
   const color = onAccentBackground
-    ? colors.onAccent
+    ? colors.walletCardText
     : polarity === 'expense'
       ? colors.red
       : polarity === 'income'
@@ -66,10 +66,11 @@ export function Amount({
       testID={testID}
       style={[
         {
+          color,
+          fontFamily: fonts.bold,
           fontSize: fontSizeMap[size],
           lineHeight: fontSizeMap[size] * 1.15,
-          fontFamily: fonts.bold,
-          color,
+          fontVariant: ['tabular-nums'],
         },
         style,
       ]}

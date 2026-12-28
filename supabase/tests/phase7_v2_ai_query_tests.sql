@@ -25,7 +25,7 @@ BEGIN
     (v_member, 'AI Member')
   ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
 
-  INSERT INTO public.families (id, name, visibility) VALUES (v_fam, 'AI Test Fam', 'heads_only');
+  INSERT INTO public.families (id, name, visibility) VALUES (v_fam, 'AI Test Fam', 'private_by_default');
   INSERT INTO public.family_members (family_id, user_id, role) VALUES
     (v_fam, v_head, 'primary_head'),
     (v_fam, v_cohead, 'co_head'),
@@ -82,8 +82,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL: empty category should return found=false and net_spend=0, got %', v_sum;
   END IF;
 
-  -- 4. Primary head under 'everyone' visibility: member sees all 1300
-  UPDATE public.families SET visibility = 'everyone' WHERE id = v_fam;
+  -- 4. Everyone visibility ('everyone_sees_all'): primary_head updates visibility, member sees all 1300
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_head::text, 'role', 'authenticated')::text, true);
+  UPDATE public.families SET visibility = 'everyone_sees_all' WHERE id = v_fam;
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_member::text, 'role', 'authenticated')::text, true);
   v_sum := public.ai_query_spend_summary('2026-12-01T00:00:00+05:30', '2026-12-31T23:59:59+05:30', NULL, 'family');
   IF (v_sum->>'net_spend')::numeric <> 1300 THEN

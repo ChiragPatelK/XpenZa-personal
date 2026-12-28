@@ -36,7 +36,7 @@ export function Button({
   testID,
 }: ButtonProps) {
   const { theme } = useTheme();
-  const { colors, borders, radii, shadows, fonts, touchTarget } = theme;
+  const { colors, borders, radii, fonts, touchTarget } = theme;
 
   const bgMap: Record<ButtonVariant, string> = {
     primary: colors.yellow,
@@ -49,26 +49,11 @@ export function Button({
   };
 
   const isColored = variant !== 'secondary' && variant !== 'surface';
-  const textColor = isColored ? colors.onAccent : colors.text;
+  const textColor = variant === 'primary' ? '#171717' : isColored ? colors.onAccent : colors.text;
   const isDisabled = disabled || loading;
 
   return (
     <View style={[styles.wrapper, fullWidth && styles.fullWidth, style]}>
-      <View
-        pointerEvents="none"
-        style={[
-          styles.shadowLayer,
-          {
-            backgroundColor: colors.shadow,
-            borderRadius: radii.md,
-            top: shadows.offsetY,
-            left: shadows.offsetX,
-            right: -shadows.offsetX,
-            bottom: -shadows.offsetY,
-            opacity: isDisabled ? 0.35 : 1,
-          },
-        ]}
-      />
       <Pressable
         testID={testID}
         accessibilityRole="button"
@@ -81,13 +66,11 @@ export function Button({
           {
             minHeight: touchTarget.minSize,
             backgroundColor: bgMap[variant],
-            borderColor: colors.border,
-            borderWidth: borders.thick,
+            borderColor: variant === 'surface' ? colors.border : 'transparent',
+            borderWidth: variant === 'surface' ? borders.thin : 0,
             borderRadius: radii.md,
-            opacity: isDisabled ? 0.6 : 1,
-            transform: pressed && !isDisabled
-              ? [{ translateX: shadows.offsetX }, { translateY: shadows.offsetY }]
-              : [{ translateX: 0 }, { translateY: 0 }],
+            opacity: isDisabled ? 0.55 : pressed ? 0.88 : 1,
+            transform: pressed && !isDisabled ? [{ scale: 0.985 }] : [{ scale: 1 }],
           },
         ]}
       >

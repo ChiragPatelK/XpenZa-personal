@@ -295,8 +295,13 @@ export default function BudgetTabScreen() {
                   ? summary.safeToSpendPaise
                   : summary.totalBudgetPaise;
           return (
-            <Card tone={summary.overspendPaise > 0 ? 'red' : 'yellow'}>
-              <Text style={[styles.tag, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+            <Card tone={summary.overspendPaise > 0 ? 'red' : 'wallet'}>
+              <Text
+                style={[
+                  styles.tag,
+                  { color: colors.walletCardText, fontFamily: fonts.bold },
+                ]}
+              >
                 {heroLabel}
               </Text>
               <Amount
@@ -305,17 +310,17 @@ export default function BudgetTabScreen() {
                 onAccentBackground
               />
             <View style={styles.summaryMeta}>
-              <Text style={[styles.metaLine, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+              <Text style={[styles.metaLine, { color: colors.walletCardText, fontFamily: fonts.medium }]}>
                 Safe to spend: ₹{(summary.safeToSpendPaise / 100).toLocaleString('en-IN')} · Total
                 budget: ₹{(summary.totalBudgetPaise / 100).toLocaleString('en-IN')}
               </Text>
               {summary.overspendPaise > 0 ? (
-                <Text style={[styles.metaLine, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                <Text style={[styles.metaLine, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
                   Overspend: ₹{(summary.overspendPaise / 100).toLocaleString('en-IN')}
                 </Text>
               ) : null}
               {effectiveScope === 'family' && summary.privateTotalPaise > 0 ? (
-                <Text style={[styles.metaLine, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+                <Text style={[styles.metaLine, { color: colors.walletCardText, fontFamily: fonts.medium }]}>
                   Private entries (not in category jars): ₹
                   {(summary.privateTotalPaise / 100).toLocaleString('en-IN')}
                 </Text>

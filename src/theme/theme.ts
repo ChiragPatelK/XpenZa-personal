@@ -1,18 +1,35 @@
 export type ThemeMode = 'light' | 'dark';
 
 export const PALETTE = {
-  cream: '#FFF8E7',
+  // Light
+  bgLight: '#F5F5F7',
+  surfaceLight: '#FFFFFF',
+  surfaceAltLight: '#ECECEF',
+  textLight: '#171717',
+  mutedLight: '#68686D',
+  dividerLight: '#E5E5E7',
+
+  // Dark
+  bgDark: '#000000',
+  surfaceDark: '#1C1C1E',
+  surfaceAltDark: '#2C2C2E',
+  textDark: '#F5F5F7',
+  mutedDark: '#A1A1A6',
+  dividerDark: '#38383A',
+
+  // Brand & Semantic
+  brandTeal: '#0F5E5C',
+  brandTealDarkMode: '#62C8BD',
+  walletTeal: '#103E3C',
+  walletMint: '#DCEDEA',
+  walletMintDark: '#163230',
+  amber: '#F2B137',
+  positiveLight: '#18794E',
+  positiveDark: '#30D158',
+  negativeLight: '#B33A26',
+  negativeDark: '#FF453A',
   white: '#FFFFFF',
-  ink: '#111111',
-  charcoal: '#141414',
-  charcoalElevated: '#1F1F1F',
-  yellow: '#FFD43B',
-  blue: '#4D7CFF',
-  pink: '#FF7AB6',
-  green: '#35C77A',
-  red: '#FF5C4D',
-  mutedLight: '#5C574F',
-  mutedDark: '#C9C2B2',
+  ink: '#171717',
 } as const;
 
 export interface ThemeColors {
@@ -26,6 +43,9 @@ export interface ThemeColors {
   shadow: string;
   onAccent: string;
   primary: string;
+  walletCard: string;
+  walletCardAlt: string;
+  walletCardText: string;
   yellow: string;
   blue: string;
   pink: string;
@@ -35,70 +55,77 @@ export interface ThemeColors {
 
 export const LIGHT_COLORS: ThemeColors = {
   mode: 'light',
-  background: PALETTE.cream,
-  surface: PALETTE.white,
-  surfaceAlt: '#F5ECD7',
-  text: PALETTE.ink,
+  background: PALETTE.bgLight,
+  surface: PALETTE.surfaceLight,
+  surfaceAlt: PALETTE.surfaceAltLight,
+  text: PALETTE.textLight,
   textMuted: PALETTE.mutedLight,
-  border: PALETTE.ink,
-  shadow: PALETTE.ink,
-  onAccent: PALETTE.ink,
-  primary: PALETTE.yellow,
-  yellow: PALETTE.yellow,
-  blue: PALETTE.blue,
-  pink: PALETTE.pink,
-  green: PALETTE.green,
-  red: PALETTE.red,
+  border: PALETTE.dividerLight,
+  shadow: '#000000',
+  onAccent: PALETTE.white,
+  primary: PALETTE.brandTeal,
+  walletCard: PALETTE.walletTeal,
+  walletCardAlt: PALETTE.walletMint,
+  walletCardText: PALETTE.white,
+  yellow: PALETTE.amber,
+  blue: PALETTE.brandTeal,
+  pink: PALETTE.walletMint,
+  green: PALETTE.positiveLight,
+  red: PALETTE.negativeLight,
 };
 
 export const DARK_COLORS: ThemeColors = {
   mode: 'dark',
-  background: PALETTE.charcoal,
-  surface: PALETTE.charcoalElevated,
-  surfaceAlt: '#292929',
-  text: PALETTE.cream,
+  background: PALETTE.bgDark,
+  surface: PALETTE.surfaceDark,
+  surfaceAlt: PALETTE.surfaceAltDark,
+  text: PALETTE.textDark,
   textMuted: PALETTE.mutedDark,
-  border: PALETTE.cream,
-  shadow: PALETTE.cream,
+  border: PALETTE.dividerDark,
+  shadow: '#000000',
   onAccent: PALETTE.ink,
-  primary: PALETTE.yellow,
-  yellow: PALETTE.yellow,
-  blue: PALETTE.blue,
-  pink: PALETTE.pink,
-  green: PALETTE.green,
-  red: PALETTE.red,
+  primary: PALETTE.brandTealDarkMode,
+  walletCard: PALETTE.walletTeal,
+  walletCardAlt: PALETTE.walletMintDark,
+  walletCardText: PALETTE.textDark,
+  yellow: PALETTE.amber,
+  blue: PALETTE.brandTealDarkMode,
+  pink: PALETTE.walletMintDark,
+  green: PALETTE.positiveDark,
+  red: PALETTE.negativeDark,
 };
 
 export const BORDERS = {
-  thin: 2,
-  thick: 3,
+  thin: 1,
+  thick: 1,
 } as const;
 
 export const RADII = {
   none: 0,
-  sm: 4,
-  md: 6,
-  lg: 8,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 22,
 } as const;
 
 export const SHADOWS = {
-  offsetX: 4,
-  offsetY: 4,
-  smallOffsetX: 2,
-  smallOffsetY: 2,
+  offsetX: 0,
+  offsetY: 2,
+  smallOffsetX: 0,
+  smallOffsetY: 1,
 } as const;
 
 export const SPACING = {
   xs: 4,
   sm: 8,
   md: 12,
-  lg: 16,
+  lg: 20,
   xl: 24,
   xxl: 32,
 } as const;
 
 export const TOUCH_TARGET = {
-  minSize: 56,
+  minSize: 48,
 } as const;
 
 export const FONTS = {
@@ -112,9 +139,9 @@ export const FONTS = {
 
 export const TYPE_SCALE = {
   heroAmount: { fontSize: 36, lineHeight: 42 },
-  title: { fontSize: 24, lineHeight: 30 },
-  heading: { fontSize: 18, lineHeight: 24 },
-  body: { fontSize: 15, lineHeight: 22 },
+  title: { fontSize: 28, lineHeight: 34 },
+  heading: { fontSize: 19, lineHeight: 25 },
+  body: { fontSize: 16, lineHeight: 22 },
   caption: { fontSize: 13, lineHeight: 18 },
 } as const;
 

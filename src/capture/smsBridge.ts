@@ -8,7 +8,12 @@ export interface RawSmsMessage {
 }
 
 interface SmsReaderNativeModule {
-  readInboxSms(sinceMs: number, maxCount: number, beforeMs: number): Promise<RawSmsMessage[]>;
+  readInboxSms(
+    sinceMs: number,
+    maxCount: number,
+    beforeMs: number,
+    beforeId: string
+  ): Promise<RawSmsMessage[]>;
 }
 
 function getNativeReader(): SmsReaderNativeModule | undefined {
@@ -40,11 +45,12 @@ export async function requestSmsPermission(): Promise<'granted' | 'denied' | 'ne
 export async function readInboxSms(
   sinceMs: number,
   maxCount = 500,
-  beforeMs = 0
+  beforeMs = 0,
+  beforeId = ''
 ): Promise<RawSmsMessage[]> {
   const nativeReader = getNativeReader();
   if (Platform.OS !== 'android' || !nativeReader) return [];
-  const rows = await nativeReader.readInboxSms(sinceMs, maxCount, beforeMs);
+  const rows = await nativeReader.readInboxSms(sinceMs, maxCount, beforeMs, beforeId);
   if (!Array.isArray(rows)) return [];
   return rows.filter(
     (r) => r && typeof r.body === 'string' && typeof r.address === 'string'
@@ -52,9 +58,8 @@ export async function readInboxSms(
 }
 
 /**
- * Reads all inbox SMS since `sinceMs` using inclusive `beforeMs` pagination and
- * deduplicating by `(id, dateMs)` so messages sharing a timestamp across page
- * boundaries are never skipped, supporting > 5,000 messages cleanly.
+ * Reads all inbox SMS since `sinceMs` using composite `(dateMs, id)` cursor
+ * pagination so even > 500 messages sharing an identical timestamp never skip or repeat.
  */
 export async function readInboxSmsPaginated(
   sinceMs: number,
@@ -64,13 +69,13 @@ export async function readInboxSmsPaginated(
   const all: RawSmsMessage[] = [];
   const seenIds = new Set<string>();
   let beforeMs = 0;
+  let beforeId = '';
 
   while (all.length < maxTotal) {
     const batchLimit = Math.min(pageSize, maxTotal - all.length);
-    const page = await readInboxSms(sinceMs, batchLimit, beforeMs);
+    const page = await readInboxSms(sinceMs, batchLimit, beforeMs, beforeId);
     if (page.length === 0) break;
 
-    let minDateMs = Infinity;
     let added = 0;
     for (const msg of page) {
       const key = `${msg.id}:${msg.dateMs}`;
@@ -79,16 +84,14 @@ export async function readInboxSmsPaginated(
         all.push(msg);
         added++;
       }
-      if (msg.dateMs < minDateMs) {
-        minDateMs = msg.dateMs;
-      }
     }
 
-    if (page.length < batchLimit || added === 0 || !Number.isFinite(minDateMs)) {
+    const tail = page[page.length - 1];
+    if (page.length < batchLimit || added === 0 || !tail) {
       break;
     }
-    // Step below minDateMs if we didn't advance, otherwise use minDateMs (inclusive <=) so same-timestamp neighbors aren't missed
-    beforeMs = beforeMs > 0 && minDateMs >= beforeMs ? minDateMs - 1 : minDateMs;
+    beforeMs = tail.dateMs;
+    beforeId = tail.id;
   }
 
   return all;

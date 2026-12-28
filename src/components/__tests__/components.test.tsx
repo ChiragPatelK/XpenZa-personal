@@ -32,7 +32,7 @@ function renderWithTheme(ui: React.ReactElement) {
 describe('Neo-brutalist reusable components', () => {
   it('formats INR amounts with Indian grouping', () => {
     expect(formatInr(124500)).toBe('₹1,24,500');
-    expect(formatInr(2450.5, true, 'expense')).toBe('-₹2,450.50');
+    expect(formatInr(2450.5, true, 'expense')).toBe('−₹2,450.50');
     expect(formatInr(15000, true, 'income')).toBe('+₹15,000');
   });
 
@@ -118,9 +118,9 @@ describe('Neo-brutalist reusable components', () => {
       </>
     );
 
-    await fireEvent.press(getByText('Cash'));
-    expect(onSelectAction).toHaveBeenCalledWith('cash', 'Cash');
-    expect(getByText('Scan bill')).toBeTruthy();
+    await fireEvent.press(getByText('Add expense'));
+    expect(onSelectAction).toHaveBeenCalledWith('cash', 'Add expense');
+    expect(getByText('Scan receipt')).toBeTruthy();
     expect(getByText('Import statement')).toBeTruthy();
   });
 });

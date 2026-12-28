@@ -1,15 +1,15 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Banknote,
   Camera,
+  ChevronRight,
   FileSpreadsheet,
   Image as ImageIcon,
   MessageSquareText,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { BottomSheet } from './BottomSheet';
-import { Button, ButtonVariant } from './Button';
 
 export type CaptureAction = 'cash' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
 
@@ -23,50 +23,43 @@ const ACTIONS: {
   key: CaptureAction;
   label: string;
   subtitle: string;
-  variant: ButtonVariant;
   icon: (color: string) => React.ReactNode;
 }[] = [
   {
     key: 'cash',
-    label: 'Cash',
-    subtitle: 'Add a manual expense or quick template',
-    variant: 'primary',
-    icon: (c) => <Banknote size={20} color={c} strokeWidth={2.5} />,
+    label: 'Add expense',
+    subtitle: 'Manual entry or quick template',
+    icon: (c) => <Banknote size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'text',
-    label: 'Text',
-    subtitle: 'Type in English, Hindi, or Hinglish',
-    variant: 'blue',
-    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2.5} />,
+    label: 'Paste transaction text',
+    subtitle: 'English, Hindi, or Hinglish',
+    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'bill',
-    label: 'Scan bill',
-    subtitle: 'Camera or gallery receipt split',
-    variant: 'green',
-    icon: (c) => <Camera size={20} color={c} strokeWidth={2.5} />,
+    label: 'Scan receipt',
+    subtitle: 'Camera or gallery bill split',
+    icon: (c) => <Camera size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'screenshot',
-    label: 'Share a screenshot',
-    subtitle: 'How to share from any payment app',
-    variant: 'pink',
-    icon: (c) => <ImageIcon size={20} color={c} strokeWidth={2.5} />,
+    label: 'Import screenshot',
+    subtitle: 'Share from any UPI or payment app',
+    icon: (c) => <ImageIcon size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'sms',
     label: 'Sync bank SMS',
     subtitle: 'Read recent bank & UPI alerts',
-    variant: 'primary',
-    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2.5} />,
+    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'statement',
     label: 'Import statement',
     subtitle: 'Upload bank PDF or CSV',
-    variant: 'surface',
-    icon: (c) => <FileSpreadsheet size={20} color={c} strokeWidth={2.5} />,
+    icon: (c) => <FileSpreadsheet size={20} color={c} strokeWidth={2} />,
   },
 ];
 
@@ -76,39 +69,82 @@ export function QuickCaptureSheet({
   onSelectAction,
 }: QuickCaptureSheetProps) {
   const { theme } = useTheme();
-  const { colors, fonts, spacing } = theme;
+  const { colors, fonts, radii, touchTarget } = theme;
 
   return (
     <BottomSheet visible={visible} title="Add entry" onClose={onClose} testID="quick-capture-sheet">
-      <View style={{ gap: spacing.md }}>
-        {ACTIONS.map((item) => {
-          const iconColor = item.variant === 'surface' ? colors.text : colors.onAccent;
-          return (
-            <View key={item.key} style={styles.itemBlock}>
-              <Button
-                label={item.label}
-                variant={item.variant}
-                fullWidth
-                icon={item.icon(iconColor)}
-                onPress={() => onSelectAction(item.key, item.label)}
-              />
+      <View
+        style={[
+          styles.group,
+          {
+            backgroundColor: colors.background,
+            borderColor: colors.border,
+            borderRadius: radii.lg,
+          },
+        ]}
+      >
+        {ACTIONS.map((item, idx) => (
+          <Pressable
+            key={item.key}
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            onPress={() => onSelectAction(item.key, item.label)}
+            style={({ pressed }) => [
+              styles.row,
+              {
+                minHeight: touchTarget.minSize,
+                borderTopWidth: idx > 0 ? 1 : 0,
+                borderTopColor: colors.border,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <View style={[styles.iconBadge, { backgroundColor: colors.walletCardAlt }]}>
+              {item.icon(colors.primary)}
+            </View>
+            <View style={styles.textCol}>
+              <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
+                {item.label}
+              </Text>
               <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.regular }]}>
                 {item.subtitle}
               </Text>
             </View>
-          );
-        })}
+            <ChevronRight size={18} color={colors.textMuted} strokeWidth={2} />
+          </Pressable>
+        ))}
       </View>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  itemBlock: {
-    gap: 4,
+  group: {
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  iconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textCol: {
+    flex: 1,
+  },
+  label: {
+    fontSize: 16,
   },
   subtitle: {
     fontSize: 13,
-    paddingLeft: 4,
+    marginTop: 1,
   },
 });

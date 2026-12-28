@@ -360,7 +360,7 @@ export default function ActivityTabScreen() {
             />
           )
         }
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const masked = isMaskedPrivateEntry(item, user?.id ?? null);
           const isSelected = selectedIds.includes(item.id);
           return (
@@ -372,71 +372,72 @@ export default function ActivityTabScreen() {
                   router.push({ pathname: '/expense/[id]', params: { id: item.id } });
                 }
               }}
+              style={[
+                styles.timelineRow,
+                {
+                  backgroundColor: isSelected ? colors.yellow : colors.surface,
+                  borderTopWidth: index === 0 ? 1 : 0,
+                  borderBottomWidth: 1,
+                  borderColor: colors.border,
+                  paddingHorizontal: spacing.lg,
+                  paddingVertical: spacing.md,
+                },
+              ]}
             >
-              <Card tone={isSelected ? 'yellow' : 'surface'}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.titleRow}>
-                      <Text
-                        style={[
-                          styles.catText,
-                          {
-                            color: isSelected ? colors.onAccent : colors.text,
-                            fontFamily: fonts.bold,
-                          },
-                        ]}
-                      >
-                        {masked ? 'Private expense' : (item.category_name ?? 'Uncategorised')}
-                      </Text>
-                      {item.is_private ? (
-                        <Lock
-                          size={14}
-                          color={isSelected ? colors.onAccent : colors.textMuted}
-                          strokeWidth={2.5}
-                        />
-                      ) : null}
-                    </View>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.titleRow}>
                     <Text
+                      numberOfLines={1}
                       style={[
-                        styles.subText,
+                        styles.catText,
                         {
-                          color: isSelected ? colors.onAccent : colors.textMuted,
-                          fontFamily: fonts.regular,
+                          color: isSelected ? '#171717' : colors.text,
+                          fontFamily: fonts.bold,
                         },
                       ]}
                     >
-                      {item.owner_name} · {formatIstDateTime(item.occurred_at)}
-                      {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
+                      {masked
+                        ? 'Private expense'
+                        : !masked && item.note
+                          ? item.note
+                          : (item.category_name ?? 'Uncategorised')}
                     </Text>
-                    {!masked && item.note ? (
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.noteText,
-                          {
-                            color: isSelected ? colors.onAccent : colors.textMuted,
-                            fontFamily: fonts.medium,
-                          },
-                        ]}
-                      >
-                        {item.note}
-                      </Text>
+                    {item.is_private ? (
+                      <Lock
+                        size={14}
+                        color={isSelected ? '#171717' : colors.textMuted}
+                        strokeWidth={2}
+                      />
                     ) : null}
                   </View>
-                  {(() => {
-                    const pres = getTransactionPresentation(item);
-                    return (
-                      <Amount
-                        value={item.amount}
-                        size="md"
-                        polarity={pres.polarity}
-                        showSign={pres.showSign}
-                        onAccentBackground={isSelected}
-                      />
-                    );
-                  })()}
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.subText,
+                      {
+                        color: isSelected ? '#171717' : colors.textMuted,
+                        fontFamily: fonts.regular,
+                      },
+                    ]}
+                  >
+                    {masked ? item.owner_name : `${item.category_name ?? 'Other'} · ${item.owner_name}`} · {formatIstDateTime(item.occurred_at)}
+                    {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
+                  </Text>
                 </View>
-              </Card>
+                {(() => {
+                  const pres = getTransactionPresentation(item);
+                  return (
+                    <Amount
+                      value={item.amount}
+                      size="md"
+                      polarity={pres.polarity}
+                      showSign={pres.showSign}
+                      onAccentBackground={false}
+                    />
+                  );
+                })()}
+              </View>
             </Pressable>
           );
         }}
@@ -481,4 +482,5 @@ const styles = StyleSheet.create({
   subText: { fontSize: 13, marginTop: 2 },
   noteText: { fontSize: 13, marginTop: 2 },
   mergeText: { fontSize: 14 },
+  timelineRow: {},
 });

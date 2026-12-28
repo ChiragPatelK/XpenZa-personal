@@ -24,30 +24,20 @@ export function Chip({
   testID,
 }: ChipProps) {
   const { theme } = useTheme();
-  const { colors, borders, radii, shadows, fonts, touchTarget } = theme;
+  const { colors, borders, radii, fonts, touchTarget } = theme;
 
-  const activeColor = colors[tone];
+  const activeColor = tone === 'yellow' ? colors.yellow : tone === 'pink' ? colors.walletCardAlt : colors[tone];
   const backgroundColor = selected ? activeColor : colors.surface;
-  const textColor = selected ? colors.onAccent : colors.text;
+  const textColor = selected
+    ? tone === 'yellow'
+      ? '#171717'
+      : tone === 'pink'
+        ? colors.text
+        : colors.onAccent
+    : colors.text;
 
   return (
     <View style={[styles.wrapper, style]}>
-      {selected ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.shadowLayer,
-            {
-              backgroundColor: colors.shadow,
-              borderRadius: radii.md,
-              top: shadows.smallOffsetY,
-              left: shadows.smallOffsetX,
-              right: -shadows.smallOffsetX,
-              bottom: -shadows.smallOffsetY,
-            },
-          ]}
-        />
-      ) : null}
       <Pressable
         testID={testID}
         accessibilityRole={onPress ? 'button' : 'text'}
@@ -60,13 +50,11 @@ export function Chip({
             minHeight: touchTarget.minSize,
             minWidth: touchTarget.minSize,
             backgroundColor,
-            borderColor: colors.border,
-            borderWidth: borders.thin,
+            borderColor: selected ? 'transparent' : colors.border,
+            borderWidth: selected ? 0 : borders.thin,
             borderRadius: radii.md,
-            transform:
-              pressed && onPress
-                ? [{ translateX: shadows.smallOffsetX }, { translateY: shadows.smallOffsetY }]
-                : [{ translateX: 0 }, { translateY: 0 }],
+            opacity: pressed && onPress ? 0.85 : 1,
+            transform: pressed && onPress ? [{ scale: 0.97 }] : [{ scale: 1 }],
           },
         ]}
       >

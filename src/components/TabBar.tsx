@@ -31,7 +31,7 @@ const RIGHT_TABS: { key: TabKey; label: string }[] = [
 export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
-  const { colors, borders, radii, shadows, fonts, touchTarget } = theme;
+  const { colors, borders, radii, fonts, touchTarget } = theme;
 
   const renderIcon = (key: TabKey, color: string) => {
     switch (key) {
@@ -48,7 +48,7 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
 
   const renderTab = (tab: { key: TabKey; label: string }) => {
     const focused = activeTab === tab.key;
-    const textColor = focused ? colors.onAccent : colors.text;
+    const textColor = focused ? colors.primary : colors.textMuted;
 
     return (
       <Pressable
@@ -62,9 +62,7 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
           styles.tabItem,
           {
             minHeight: touchTarget.minSize,
-            backgroundColor: focused ? colors.yellow : 'transparent',
-            borderColor: focused ? colors.border : 'transparent',
-            borderWidth: focused ? borders.thin : 0,
+            backgroundColor: focused ? colors.walletCardAlt : 'transparent',
             borderRadius: radii.md,
           },
         ]}
@@ -91,9 +89,9 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
       style={[
         styles.container,
         {
-          backgroundColor: colors.background,
+          backgroundColor: colors.surface,
           borderTopColor: colors.border,
-          borderTopWidth: borders.thick,
+          borderTopWidth: borders.thin,
           paddingBottom: Math.max(insets.bottom, 8),
         },
       ]}
@@ -102,20 +100,6 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
         {LEFT_TABS.map(renderTab)}
 
         <View style={styles.addWrapper}>
-          <View
-            pointerEvents="none"
-            style={[
-              styles.addShadow,
-              {
-                backgroundColor: colors.shadow,
-                borderRadius: radii.md,
-                top: shadows.offsetY,
-                left: shadows.offsetX,
-                right: -shadows.offsetX,
-                bottom: -shadows.offsetY,
-              },
-            ]}
-          />
           <Pressable
             testID="tab-add-button"
             accessibilityRole="button"
@@ -127,16 +111,14 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
                 minWidth: touchTarget.minSize,
                 minHeight: touchTarget.minSize,
                 backgroundColor: colors.yellow,
-                borderColor: colors.border,
-                borderWidth: borders.thick,
-                borderRadius: radii.md,
-                transform: pressed
-                  ? [{ translateX: shadows.offsetX }, { translateY: shadows.offsetY }]
-                  : [{ translateX: 0 }, { translateY: 0 }],
+                borderRadius: radii.lg,
+                shadowColor: colors.shadow,
+                opacity: pressed ? 0.88 : 1,
+                transform: pressed ? [{ scale: 0.96 }] : [{ scale: 1 }],
               },
             ]}
           >
-            <Plus size={28} color={colors.onAccent} strokeWidth={3} />
+            <Plus size={24} color="#171717" strokeWidth={2.5} />
           </Pressable>
         </View>
 
