@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertTriangle, Bell, ChevronLeft, ChevronRight, PiggyBank, Plus, Trash2 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -41,6 +42,7 @@ function shiftMonth(monthKey: string, delta: number): string {
 }
 
 export default function BudgetTabScreen() {
+  const router = useRouter();
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
@@ -387,7 +389,15 @@ export default function BudgetTabScreen() {
                     : colors.green;
 
               return (
-                <Card key={jar.budgetId} tone="surface">
+                <Pressable
+                  key={jar.budgetId}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${jar.categoryName} transactions`}
+                  onPress={() =>
+                    router.push({ pathname: '/(tabs)/activity', params: { categoryId: jar.categoryId } })
+                  }
+                >
+                <Card tone="surface">
                   <View style={{ gap: spacing.sm }}>
                     <View style={styles.rowBetween}>
                       <View style={{ flex: 1 }}>
@@ -451,6 +461,7 @@ export default function BudgetTabScreen() {
                     </View>
                   </View>
                 </Card>
+                </Pressable>
               );
             })}
           </View>

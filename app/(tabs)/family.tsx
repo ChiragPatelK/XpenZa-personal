@@ -276,17 +276,35 @@ export default function FamilyTabScreen() {
           </>
         ) : (
           <>
-            <Card tone="yellow">
+            <Card tone="wallet">
               <View style={styles.familyHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.familyName, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                  <Text style={[styles.familyName, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
                     {family.name}
                   </Text>
-                  <Text style={[styles.metaText, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-                    Your role: {ROLE_LABELS[myRole ?? 'member']} · {members.length} active
+                  <Text style={[styles.metaText, { color: 'rgba(255,255,255,0.8)', fontFamily: fonts.medium }]}>
+                    {ROLE_LABELS[myRole ?? 'member']} · {members.length} member{members.length === 1 ? '' : 's'}
                   </Text>
                 </View>
-                <Crown size={24} color={colors.onAccent} strokeWidth={2.5} />
+                <View style={styles.avatarRow}>
+                  {members.slice(0, 4).map((m, idx) => (
+                    <View
+                      key={m.id}
+                      style={[
+                        styles.avatarPill,
+                        {
+                          backgroundColor: colors.walletCardAlt,
+                          marginLeft: idx === 0 ? 0 : -8,
+                          borderColor: colors.walletCard,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.avatarText, { color: '#103E3C', fontFamily: fonts.bold }]}>
+                        {(m.profile_name || 'M').slice(0, 1).toUpperCase()}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               </View>
             </Card>
 
@@ -355,15 +373,32 @@ export default function FamilyTabScreen() {
               </Card>
             )}
 
-            <View style={{ gap: spacing.md }}>
+            <View style={{ gap: spacing.sm }}>
               <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                Members
+                Members ({members.length})
               </Text>
-              {members.map((m) => {
-                const isMe = m.user_id === user?.id;
-                return (
-                  <Card key={m.id} tone="surface">
-                    <View style={styles.memberRow}>
+              <Card tone="surface" padded={false}>
+                {members.map((m, idx) => {
+                  const isMe = m.user_id === user?.id;
+                  const initials = (m.profile_name || 'M').trim().slice(0, 2).toUpperCase();
+                  return (
+                    <View
+                      key={m.id}
+                      style={[
+                        styles.memberRow,
+                        {
+                          paddingHorizontal: spacing.lg,
+                          paddingVertical: spacing.md,
+                          borderTopWidth: idx > 0 ? 1 : 0,
+                          borderTopColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.memberAvatar, { backgroundColor: colors.walletCardAlt }]}>
+                        <Text style={[styles.avatarText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                          {initials}
+                        </Text>
+                      </View>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold }]}>
                           {m.profile_name}
@@ -382,9 +417,9 @@ export default function FamilyTabScreen() {
                         />
                       ) : null}
                     </View>
-                  </Card>
-                );
-              })}
+                  );
+                })}
+              </Card>
             </View>
 
             {user ? (
@@ -503,4 +538,21 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   memberRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   memberName: { fontSize: 16 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center' },
+  avatarPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 13 },
 });

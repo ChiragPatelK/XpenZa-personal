@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { KeyRound, LogIn, Mail, UserPlus } from 'lucide-react-native';
+import { Eye, EyeOff, KeyRound, LogIn, Mail, UserPlus } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { validateEmail, validateName, validatePassword } from '../../src/auth/validation';
 import { Button, Card, Chip, Input, Toast } from '../../src/components';
@@ -19,6 +19,7 @@ export default function SignInScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const [nameError, setNameError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -184,10 +185,23 @@ export default function SignInScreen() {
                   placeholder="At least 6 characters"
                   value={password}
                   onChangeText={setPassword}
-                  secureTextEntry
+                  secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   error={passwordError ?? undefined}
                   testID="input-password"
+                  rightElement={
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                      onPress={() => setShowPassword((p) => !p)}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color={colors.textMuted} strokeWidth={2} />
+                      ) : (
+                        <Eye size={18} color={colors.textMuted} strokeWidth={2} />
+                      )}
+                    </Pressable>
+                  }
                 />
               ) : null}
 

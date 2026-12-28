@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -32,11 +32,20 @@ export function WalletStack({ cards }: WalletStackProps) {
   const { theme } = useTheme();
   const { colors, fonts, radii, spacing } = theme;
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(setReduceMotion)
+      .catch(() => {});
+  }, []);
 
   if (cards.length === 0) return null;
 
   const toggleExpand = (id: string) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    if (!reduceMotion) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
     setExpandedId((prev) => (prev === id ? null : id));
   };
 

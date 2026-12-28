@@ -11,7 +11,7 @@ import {
 import { useTheme } from '../theme/ThemeProvider';
 import { BottomSheet } from './BottomSheet';
 
-export type CaptureAction = 'cash' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
+export type CaptureAction = 'cash' | 'income' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
 
 export interface QuickCaptureSheetProps {
   visible: boolean;
@@ -28,14 +28,14 @@ const ACTIONS: {
   {
     key: 'cash',
     label: 'Add expense',
-    subtitle: 'Manual entry or quick template',
+    subtitle: '3-tap quick entry',
     icon: (c) => <Banknote size={20} color={c} strokeWidth={2} />,
   },
   {
-    key: 'text',
-    label: 'Paste transaction text',
-    subtitle: 'English, Hindi, or Hinglish',
-    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
+    key: 'income',
+    label: 'Add income',
+    subtitle: 'Salary, bonus, or family income',
+    icon: (c) => <Banknote size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'bill',
@@ -46,20 +46,26 @@ const ACTIONS: {
   {
     key: 'screenshot',
     label: 'Import screenshot',
-    subtitle: 'Share from any UPI or payment app',
+    subtitle: 'Share from any UPI app',
     icon: (c) => <ImageIcon size={20} color={c} strokeWidth={2} />,
+  },
+  {
+    key: 'text',
+    label: 'Paste transaction text',
+    subtitle: 'English, Hindi, or Hinglish',
+    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
+  },
+  {
+    key: 'statement',
+    label: 'Import statement',
+    subtitle: 'PDF or CSV bank statement',
+    icon: (c) => <FileSpreadsheet size={20} color={c} strokeWidth={2} />,
   },
   {
     key: 'sms',
     label: 'Sync bank SMS',
     subtitle: 'Read recent bank & UPI alerts',
     icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'statement',
-    label: 'Import statement',
-    subtitle: 'Upload bank PDF or CSV',
-    icon: (c) => <FileSpreadsheet size={20} color={c} strokeWidth={2} />,
   },
 ];
 

@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
-import { hasSmsPermission, RawSmsMessage, readInboxSmsPaginated } from './smsBridge';
+import { hasSmsPermission, RawSmsMessage, readInboxSmsPageBatch } from './smsBridge';
 import {
   computeSmsFingerprint,
   maskSensitiveSms,
@@ -9,8 +9,47 @@ import {
 } from './smsParser';
 
 const LAST_SYNC_KEY = 'xpenza_sms_last_sync_ms';
+const CONTINUATION_CURSOR_KEY = 'xpenza_sms_continuation_v1';
 const AUTO_SYNC_KEY = 'xpenza_sms_auto_sync_mode';
 const DEV_TEST_KEY = 'xpenza_sms_dev_test_cfg';
+
+export interface SmsContinuationState {
+  upperBoundMs: number;
+  sinceMs: number;
+  beforeMs: number;
+  beforeId: string;
+}
+
+export async function getSmsContinuationState(): Promise<SmsContinuationState | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(CONTINUATION_CURSOR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SmsContinuationState>;
+    if (
+      typeof parsed.upperBoundMs === 'number' &&
+      typeof parsed.sinceMs === 'number' &&
+      typeof parsed.beforeMs === 'number' &&
+      typeof parsed.beforeId === 'string'
+    ) {
+      return parsed as SmsContinuationState;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setSmsContinuationState(state: SmsContinuationState | null): Promise<void> {
+  try {
+    if (!state) {
+      await SecureStore.deleteItemAsync(CONTINUATION_CURSOR_KEY);
+    } else {
+      await SecureStore.setItemAsync(CONTINUATION_CURSOR_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore in non-native tests
+  }
+}
 
 export type SmsAutoSyncMode = 'off' | 'on_app_open';
 
@@ -718,6 +757,7 @@ export async function runSmsSync(params: {
 
     const now = Date.now();
     const lastSyncMs = await getLastSmsSyncMs();
+    const savedContinuation = await getSmsContinuationState();
     const explicitRescanDays =
       typeof params.rescanDays === 'number' && params.rescanDays > 0
         ? params.rescanDays
@@ -725,8 +765,11 @@ export async function runSmsSync(params: {
           ? 7
           : null;
 
-    const sinceMs =
-      explicitRescanDays !== null
+    const isResuming = savedContinuation !== null && explicitRescanDays === null;
+    const upperBoundMs = isResuming ? savedContinuation.upperBoundMs : now;
+    const sinceMs = isResuming
+      ? savedContinuation.sinceMs
+      : explicitRescanDays !== null
         ? now - explicitRescanDays * 24 * 60 * 60 * 1000
         : lastSyncMs !== null
           ? Math.max(0, lastSyncMs - 5 * 60 * 1000)
@@ -736,9 +779,15 @@ export async function runSmsSync(params: {
     const allowedTestSenders =
       __DEV__ && devCfg.enabled ? parseTestSenderList(devCfg.sendersText) : undefined;
 
-    const messages = await readInboxSmsPaginated(sinceMs);
+    const batch = await readInboxSmsPageBatch(sinceMs, {
+      beforeMs: isResuming ? savedContinuation.beforeMs : upperBoundMs,
+      beforeId: isResuming ? savedContinuation.beforeId : '',
+      pageSize: 500,
+      maxMessages: 5000,
+    });
+
     const result = await processSmsBatch({
-      messages,
+      messages: batch.messages,
       categories: params.categories,
       vendorRules: params.vendorRules,
       useAiFallback: true,
@@ -746,8 +795,17 @@ export async function runSmsSync(params: {
       userName: params.userName,
     });
 
-    if (result.errors.length === 0 && result.pendingRetry === 0) {
-      await setLastSmsSyncMs(now);
+    const cleanBatch = result.errors.length === 0 && result.pendingRetry === 0;
+    if (cleanBatch && batch.hasMore && batch.nextCursor) {
+      await setSmsContinuationState({
+        upperBoundMs,
+        sinceMs,
+        beforeMs: batch.nextCursor.beforeMs,
+        beforeId: batch.nextCursor.beforeId,
+      });
+    } else if (cleanBatch && !batch.hasMore) {
+      await setSmsContinuationState(null);
+      await setLastSmsSyncMs(upperBoundMs);
     }
     return result;
   })();

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { GitMerge, ListOrdered, Lock, Plus } from 'lucide-react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { GitMerge, ListOrdered, Lock, Plus, X } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
 import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
@@ -29,6 +29,7 @@ import { formatIstDateTime } from '../../src/expenses/money';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 export default function ActivityTabScreen() {
+  const { categoryId: initialCategoryParam } = useLocalSearchParams<{ categoryId?: string }>();
   const router = useRouter();
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
@@ -39,7 +40,14 @@ export default function ActivityTabScreen() {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
   const [showSpendMap, setShowSpendMap] = useState(false);
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState<string | null>(initialCategoryParam ?? null);
+  const [lastParamCat, setLastParamCat] = useState<string | undefined>(initialCategoryParam);
+
+  if (initialCategoryParam && initialCategoryParam !== lastParamCat) {
+    setLastParamCat(initialCategoryParam);
+    setShowSpendMap(false);
+    setCategoryId(initialCategoryParam);
+  }
   const [privateOnly, setPrivateOnly] = useState(false);
   const { budgets } = useBudgets();
 
@@ -181,6 +189,17 @@ export default function ActivityTabScreen() {
           value={query}
           onChangeText={setQuery}
           testID="activity-search-input"
+          rightElement={
+            query.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                onPress={() => setQuery('')}
+              >
+                <X size={18} color={colors.textMuted} strokeWidth={2} />
+              </Pressable>
+            ) : undefined
+          }
         />
 
         <View style={styles.wrapRow}>

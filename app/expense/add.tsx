@@ -1,9 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
-import { ArrowLeft, BookmarkPlus, Camera, Check, Image as ImageIcon, Lock, Zap } from 'lucide-react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ArrowLeft, BookmarkPlus, Camera, Check, ChevronDown, ChevronUp, Image as ImageIcon, Lock, Zap } from 'lucide-react-native';
 import { Button, Card, Chip, DateTimePickerField, ImageViewerModal, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
@@ -12,17 +22,23 @@ import {
   parseAmountToPaise,
 } from '../../src/expenses/money';
 import { useFamily } from '../../src/family/FamilyProvider';
+import { addIncome } from '../../src/money/familyMoney';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 const PAYMENT_TAGS = ['UPI', 'Cash', 'Card', 'Bank'] as const;
 
 export default function AddExpenseScreen() {
+  const { mode: initialModeParam } = useLocalSearchParams<{ mode?: string }>();
   const router = useRouter();
   const { theme } = useTheme();
-  const { colors, fonts, spacing } = theme;
+  const { colors, fonts, radii, spacing } = theme;
   const { family } = useFamily();
-  const { categories, templates, addExpense, saveQuickTemplate } = useExpenses();
+  const { categories, templates, addExpense, refreshExpenses, saveQuickTemplate } = useExpenses();
 
+  const [entryType, setEntryType] = useState<'expense' | 'income'>(
+    initialModeParam === 'income' ? 'income' : 'expense'
+  );
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [clientId] = useState(() => generateClientUuid());
   const [amountText, setAmountText] = useState('');
   const [categoryId, setCategoryId] = useState<string>('');
@@ -43,11 +59,35 @@ export default function AddExpenseScreen() {
   );
 
   const handleSave = async () => {
+    if (saving) return;
     const paise = parseAmountToPaise(amountText);
     if (!paise) {
       setToast({ message: 'Enter a valid amount above ₹0', tone: 'red' });
       return;
     }
+
+    if (entryType === 'income') {
+      setSaving(true);
+      try {
+        const res = await addIncome({
+          amount: paise / 100,
+          note: note.trim() || undefined,
+          paymentMethod,
+          isPrivate,
+          clientId,
+        });
+        if (res.error) {
+          setToast({ message: res.error, tone: 'red' });
+          return;
+        }
+        await refreshExpenses();
+        router.back();
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (!effectiveCategoryId) {
       setToast({ message: 'Select a category', tone: 'red' });
       return;
@@ -152,170 +192,268 @@ export default function AddExpenseScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.scroll,
-          { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
-        ]}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
       >
-        <View style={styles.headerRow}>
-          <Button
-            label="Back"
-            variant="surface"
-            icon={<ArrowLeft size={18} color={colors.text} strokeWidth={2.5} />}
-            onPress={() => router.back()}
-          />
-          <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
-            Add expense
-          </Text>
-        </View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scroll,
+            { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+          ]}
+        >
+          <View style={styles.headerRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              onPress={() => router.back()}
+              style={[
+                styles.closeBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderRadius: radii.md,
+                },
+              ]}
+            >
+              <ArrowLeft size={20} color={colors.text} strokeWidth={2.2} />
+            </Pressable>
+            <View
+              style={[
+                styles.segmented,
+                {
+                  backgroundColor: colors.surfaceAlt,
+                  borderRadius: radii.md,
+                },
+              ]}
+            >
+              {(['expense', 'income'] as const).map((t) => {
+                const active = entryType === t;
+                return (
+                  <Pressable
+                    key={t}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setEntryType(t)}
+                    style={[
+                      styles.segmentItem,
+                      {
+                        backgroundColor: active ? colors.surface : 'transparent',
+                        borderRadius: radii.sm,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentLabel,
+                        {
+                          color: active ? colors.text : colors.textMuted,
+                          fontFamily: active ? fonts.bold : fonts.medium,
+                        },
+                      ]}
+                    >
+                      {t === 'expense' ? 'Expense' : 'Income'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
-        {!family ? (
-          <Card tone="red">
-            <Text style={[styles.warnText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-              Create or join a family in the Family tab before adding expenses.
-            </Text>
+          {!family ? (
+            <Card tone="red">
+              <Text style={[styles.warnText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                Create or join a family in the Family tab before adding entries.
+              </Text>
+            </Card>
+          ) : null}
+
+          {toast ? (
+            <Toast
+              visible
+              message={toast.message}
+              tone={toast.tone}
+              onDismiss={() => setToast(null)}
+            />
+          ) : null}
+
+          <Card tone="surface">
+            <View style={styles.amountHero}>
+              <Text style={[styles.currencySign, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                ₹
+              </Text>
+              <TextInput
+                testID="input-expense-amount"
+                accessibilityLabel="Amount in rupees"
+                placeholder="0"
+                placeholderTextColor={colors.textMuted}
+                value={amountText}
+                onChangeText={setAmountText}
+                keyboardType="decimal-pad"
+                autoFocus
+                style={[
+                  styles.amountInput,
+                  {
+                    color: entryType === 'income' ? colors.green : colors.text,
+                    fontFamily: fonts.bold,
+                  },
+                ]}
+              />
+            </View>
           </Card>
-        ) : null}
 
-        {toast ? (
-          <Toast
-            visible
-            message={toast.message}
-            tone={toast.tone}
-            onDismiss={() => setToast(null)}
-          />
-        ) : null}
-
-        {templates.length > 0 ? (
-          <View style={{ gap: spacing.sm }}>
-            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              One-tap quick add
-            </Text>
-            <View style={styles.wrapRow}>
-              {templates.map((t) => (
-                <Chip
-                  key={t.id}
-                  label={`${t.label} · ₹${Number(t.amount)}`}
-                  tone="yellow"
-                  selected
-                  icon={<Zap size={16} color={colors.onAccent} strokeWidth={2.5} />}
-                  onPress={() => void handleQuickTemplateTap(t.label, t.amount, t.category_id)}
-                />
-              ))}
-            </View>
-          </View>
-        ) : null}
-
-        <Card tone="surface">
-          <View style={{ gap: spacing.md }}>
-            <Input
-              label="Amount (₹)"
-              placeholder="0.00"
-              value={amountText}
-              onChangeText={setAmountText}
-              keyboardType="decimal-pad"
-              autoFocus
-              testID="input-expense-amount"
-            />
-
-            <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
-              Category
-            </Text>
-            <View style={styles.wrapRow}>
-              {categories.map((cat) => (
-                <Chip
-                  key={cat.id}
-                  label={cat.name}
-                  tone="blue"
-                  selected={effectiveCategoryId === cat.id}
-                  onPress={() => setCategoryId(cat.id)}
-                />
-              ))}
-            </View>
-
-            <Button
-              label="Save expense"
-              variant="primary"
-              fullWidth
-              loading={saving}
-              disabled={!family}
-              testID="save-expense-button"
-              icon={<Check size={18} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={handleSave}
-            />
-          </View>
-        </Card>
-
-        <Card tone="surface">
-          <View style={{ gap: spacing.md }}>
-            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Details (optional)
-            </Text>
-
-            <View style={styles.wrapRow}>
-              {PAYMENT_TAGS.map((tag) => (
-                <Chip
-                  key={tag}
-                  label={tag}
-                  tone="green"
-                  selected={paymentMethod === tag}
-                  onPress={() => setPaymentMethod(tag)}
-                />
-              ))}
-            </View>
-
-            <Input
-              label="Note"
-              placeholder="e.g. Petrol, Lunch, Auto"
-              value={note}
-              onChangeText={setNote}
-              testID="input-expense-note"
-            />
-
-            <DateTimePickerField valueIso={occurredAtIso} onChangeIso={setOccurredAtIso} />
-
-            <Chip
-              label={isPrivate ? 'Private: amount only to others' : 'Visible to family (per settings)'}
-              tone="pink"
-              selected={isPrivate}
-              icon={<Lock size={16} color={isPrivate ? colors.onAccent : colors.text} strokeWidth={2.5} />}
-              onPress={() => setIsPrivate((prev) => !prev)}
-            />
-
-            <View style={styles.wrapRow}>
-              <Button
-                label="Camera"
-                variant="surface"
-                icon={<Camera size={18} color={colors.text} strokeWidth={2.5} />}
-                onPress={pickFromCamera}
-              />
-              <Button
-                label="Gallery"
-                variant="surface"
-                icon={<ImageIcon size={18} color={colors.text} strokeWidth={2.5} />}
-                onPress={pickFromGallery}
-              />
-              <Button
-                label="Save as quick template"
-                variant="secondary"
-                icon={<BookmarkPlus size={18} color={colors.text} strokeWidth={2.5} />}
-                onPress={handleSaveTemplate}
-              />
-            </View>
-
-            {receiptUri ? (
-              <View style={styles.receiptPreview}>
-                <Pressable onPress={() => setViewerOpen(true)}>
-                  <Image source={{ uri: receiptUri }} style={styles.receiptImage} />
-                </Pressable>
-                <Button label="Remove photo" variant="red" onPress={() => setReceiptUri(null)} />
+          {entryType === 'expense' && templates.length > 0 ? (
+            <View style={{ gap: spacing.sm }}>
+              <Text style={[styles.sectionTitle, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                Quick add
+              </Text>
+              <View style={styles.wrapRow}>
+                {templates.map((t) => (
+                  <Chip
+                    key={t.id}
+                    label={`${t.label} · ₹${Number(t.amount)}`}
+                    tone="yellow"
+                    selected
+                    icon={<Zap size={15} color="#171717" strokeWidth={2.2} />}
+                    onPress={() => void handleQuickTemplateTap(t.label, t.amount, t.category_id)}
+                  />
+                ))}
               </View>
-            ) : null}
-          </View>
-        </Card>
-      </ScrollView>
+            </View>
+          ) : null}
+
+          {entryType === 'expense' ? (
+            <Card tone="surface">
+              <View style={{ gap: spacing.md }}>
+                <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
+                  Category
+                </Text>
+                <View style={styles.wrapRow}>
+                  {categories.map((cat) => (
+                    <Chip
+                      key={cat.id}
+                      label={cat.name}
+                      tone="blue"
+                      selected={effectiveCategoryId === cat.id}
+                      onPress={() => setCategoryId(cat.id)}
+                    />
+                  ))}
+                </View>
+              </View>
+            </Card>
+          ) : null}
+
+          <Card tone="surface">
+            <View style={{ gap: spacing.md }}>
+              <Input
+                label={entryType === 'income' ? 'Source / Note' : 'Merchant or Note'}
+                placeholder={entryType === 'income' ? 'e.g. Salary, Freelance' : 'e.g. Swiggy, Petrol, Auto'}
+                value={note}
+                onChangeText={setNote}
+                testID="input-expense-note"
+              />
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showMoreOptions }}
+                onPress={() => setShowMoreOptions((p) => !p)}
+                style={styles.moreToggle}
+              >
+                <Text style={[styles.label, { color: colors.primary, fontFamily: fonts.bold }]}>
+                  {showMoreOptions ? 'Hide extra options' : 'Payment, date, privacy & receipt'}
+                </Text>
+                {showMoreOptions ? (
+                  <ChevronUp size={18} color={colors.primary} strokeWidth={2.2} />
+                ) : (
+                  <ChevronDown size={18} color={colors.primary} strokeWidth={2.2} />
+                )}
+              </Pressable>
+
+              {showMoreOptions ? (
+                <View style={{ gap: spacing.md }}>
+                  <View style={styles.wrapRow}>
+                    {PAYMENT_TAGS.map((tag) => (
+                      <Chip
+                        key={tag}
+                        label={tag}
+                        tone="green"
+                        selected={paymentMethod === tag}
+                        onPress={() => setPaymentMethod(tag)}
+                      />
+                    ))}
+                  </View>
+
+                  <DateTimePickerField valueIso={occurredAtIso} onChangeIso={setOccurredAtIso} />
+
+                  <Chip
+                    label={isPrivate ? 'Private: amount only to others' : 'Visible to family (per settings)'}
+                    tone="pink"
+                    selected={isPrivate}
+                    icon={<Lock size={16} color={colors.text} strokeWidth={2.2} />}
+                    onPress={() => setIsPrivate((prev) => !prev)}
+                  />
+
+                  {entryType === 'expense' ? (
+                    <View style={styles.wrapRow}>
+                      <Button
+                        label="Camera"
+                        variant="surface"
+                        icon={<Camera size={18} color={colors.text} strokeWidth={2.2} />}
+                        onPress={pickFromCamera}
+                      />
+                      <Button
+                        label="Gallery"
+                        variant="surface"
+                        icon={<ImageIcon size={18} color={colors.text} strokeWidth={2.2} />}
+                        onPress={pickFromGallery}
+                      />
+                      <Button
+                        label="Save template"
+                        variant="secondary"
+                        icon={<BookmarkPlus size={18} color={colors.text} strokeWidth={2.2} />}
+                        onPress={handleSaveTemplate}
+                      />
+                    </View>
+                  ) : null}
+
+                  {receiptUri ? (
+                    <View style={styles.receiptPreview}>
+                      <Pressable onPress={() => setViewerOpen(true)}>
+                        <Image source={{ uri: receiptUri }} style={[styles.receiptImage, { borderColor: colors.border }]} />
+                      </Pressable>
+                      <Button label="Remove photo" variant="red" onPress={() => setReceiptUri(null)} />
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          </Card>
+        </ScrollView>
+
+        <View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: colors.surface,
+              borderTopColor: colors.border,
+              paddingHorizontal: spacing.lg,
+              paddingVertical: spacing.md,
+            },
+          ]}
+        >
+          <Button
+            label={entryType === 'income' ? 'Save income' : 'Save expense'}
+            variant="primary"
+            fullWidth
+            loading={saving}
+            disabled={!family}
+            testID="save-expense-button"
+            icon={<Check size={18} color="#171717" strokeWidth={2.5} />}
+            onPress={handleSave}
+          />
+        </View>
+      </KeyboardAvoidingView>
       <ImageViewerModal
         visible={viewerOpen}
         uri={receiptUri}
@@ -329,11 +467,50 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { flexGrow: 1 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  title: { fontSize: 24 },
+  closeBtn: {
+    width: 44,
+    height: 44,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmented: {
+    flex: 1,
+    flexDirection: 'row',
+    padding: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentLabel: { fontSize: 15 },
+  amountHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    gap: 6,
+  },
+  currencySign: { fontSize: 32 },
+  amountInput: {
+    fontSize: 40,
+    minWidth: 100,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
   warnText: { fontSize: 14, lineHeight: 20 },
-  sectionTitle: { fontSize: 16 },
+  sectionTitle: { fontSize: 14 },
   label: { fontSize: 14 },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  moreToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
   receiptPreview: { gap: 8, alignItems: 'flex-start' },
-  receiptImage: { width: 160, height: 160, borderRadius: 6, borderWidth: 2, borderColor: '#111111' },
+  receiptImage: { width: 160, height: 160, borderRadius: 12, borderWidth: 1 },
+  footer: { borderTopWidth: 1 },
 });

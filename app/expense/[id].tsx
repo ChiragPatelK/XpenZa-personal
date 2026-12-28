@@ -152,11 +152,22 @@ export default function ExpenseDetailsScreen() {
           />
         ) : null}
 
-        <Card tone="yellow">
-          <Amount value={item.amount} size="hero" onAccentBackground />
-          <Text style={[styles.meta, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-            {item.owner_name} · {formatIstDateTime(item.occurred_at)}
-          </Text>
+        <Card tone="wallet">
+          <View style={{ gap: spacing.xs }}>
+            <Text style={[styles.receiptEyebrow, { color: 'rgba(255,255,255,0.75)', fontFamily: fonts.bold }]}>
+              {item.type.toUpperCase()} {item.status === 'flagged' ? '· NEEDS CHECK' : ''} {item.is_private ? '· PRIVATE' : ''}
+            </Text>
+            <Text style={[styles.receiptTitle, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
+              {!isOwner && item.is_private
+                ? 'Private expense'
+                : item.note || item.category_name || 'Transaction'}
+            </Text>
+            <Amount value={item.amount} size="hero" onAccentBackground />
+            <Text style={[styles.meta, { color: 'rgba(255,255,255,0.8)', fontFamily: fonts.medium }]}>
+              {item.owner_name} · {formatIstDateTime(item.occurred_at)}
+              {!(!isOwner && item.is_private) && item.payment_method ? ` · ${item.payment_method}` : ''}
+            </Text>
+          </View>
         </Card>
 
         {!isOwner ? (
@@ -399,6 +410,8 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 24 },
+  receiptEyebrow: { fontSize: 12, letterSpacing: 0.6 },
+  receiptTitle: { fontSize: 20, marginBottom: 4 },
   meta: { fontSize: 14, marginTop: 4, lineHeight: 20 },
   label: { fontSize: 14 },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

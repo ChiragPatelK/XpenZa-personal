@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -8,6 +8,11 @@ import { getIstMonthKey } from '../src/budgets/calculations';
 import { Button, Card, Chip, Input } from '../src/components';
 import { useExpenses } from '../src/expenses/ExpensesProvider';
 import {
+  sendAiChatQuestion,
+  setAiChatDraft,
+  useAiChatStore,
+} from '../src/insights/aiChatStore';
+import {
   computeMonthForecast,
   detectPriceHikes,
   detectUnusualSpend,
@@ -15,12 +20,6 @@ import {
 import { supabase } from '../src/lib/supabase';
 import { useTheme } from '../src/theme/ThemeProvider';
 import type { BillReminder } from '../src/types/database';
-
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-}
 
 const SAMPLE_PROMPTS = [
   'How much did we spend this month?',
@@ -36,13 +35,11 @@ export default function AskAiScreen() {
   const { user } = useAuth();
   const { expenses } = useExpenses();
 
-  const [question, setQuestion] = useState('');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [asking, setAsking] = useState(false);
+  const { messages, draft: question, asking } = useAiChatStore();
+  const setQuestion = setAiChatDraft;
   const [summaryText, setSummaryText] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
   const [reminders, setReminders] = useState<BillReminder[]>([]);
-  const msgSeqRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -74,31 +71,7 @@ export default function AskAiScreen() {
   }, [expenses, reminders, user?.id, monthKey]);
 
   const handleAsk = async (qOverride?: string) => {
-    const q = (qOverride ?? question).trim();
-    if (!q || asking) return;
-    if (!qOverride) setQuestion('');
-
-    msgSeqRef.current += 1;
-    const userMsg: ChatMessage = { id: `u-${msgSeqRef.current}`, role: 'user', text: q };
-    setMessages((prev) => [...prev, userMsg]);
-    setAsking(true);
-
-    try {
-      const { data, error } = await supabase.functions.invoke('ask-ai', {
-        body: { mode: 'chat', question: q },
-      });
-      const reply =
-        error || !data?.answer
-          ? 'Could not reach AI right now. Please try again.'
-          : String(data.answer);
-      msgSeqRef.current += 1;
-      setMessages((prev) => [
-        ...prev,
-        { id: `a-${msgSeqRef.current}`, role: 'assistant', text: reply },
-      ]);
-    } finally {
-      setAsking(false);
-    }
+    await sendAiChatQuestion(qOverride);
   };
 
   const handleMonthlySummary = async () => {

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Tabs, usePathname, useRouter } from 'expo-router';
 import {
+  AskAISheet,
   CaptureAction,
   FloatingAIButton,
   QuickCaptureSheet,
@@ -25,6 +26,7 @@ export default function TabsLayout() {
   const { theme } = useTheme();
   const { lastDeleted, undoLastDelete, clearLastDeleted } = useExpenses();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [aiSheetOpen, setAiSheetOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const activeTab = pathToTab(pathname);
@@ -41,6 +43,10 @@ export default function TabsLayout() {
     setSheetOpen(false);
     if (action === 'cash') {
       router.push('/expense/add');
+      return;
+    }
+    if (action === 'income') {
+      router.push('/expense/add?mode=income');
       return;
     }
     if (action === 'text') {
@@ -84,7 +90,17 @@ export default function TabsLayout() {
         <Tabs.Screen name="family" options={{ title: 'Family' }} />
       </Tabs>
 
-      <FloatingAIButton onPress={() => router.push('/ask-ai')} />
+      <FloatingAIButton onPress={() => setAiSheetOpen(true)} />
+
+      <AskAISheet
+        visible={aiSheetOpen}
+        activeTab={activeTab}
+        onClose={() => setAiSheetOpen(false)}
+        onExpand={() => {
+          setAiSheetOpen(false);
+          router.push('/ask-ai');
+        }}
+      />
 
       {lastDeleted ? (
         <View style={styles.toastOverlay}>

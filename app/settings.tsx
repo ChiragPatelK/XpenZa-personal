@@ -109,17 +109,17 @@ export default function SettingsScreen() {
           </View>
         </Card>
 
+        <Text style={[styles.groupLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+          AUTOMATION &amp; DATA
+        </Text>
         <Card tone="surface">
-          <View style={{ gap: spacing.md }}>
-            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Capture
-            </Text>
+          <View style={{ gap: spacing.sm }}>
             <Button
               label="Bank SMS sync"
               variant="surface"
               fullWidth
               testID="settings-sms-sync-button"
-              icon={<MessageSquare size={18} color={colors.text} strokeWidth={2.5} />}
+              icon={<MessageSquare size={18} color={colors.text} strokeWidth={2} />}
               onPress={() => router.push('/expense/sms')}
             />
             <Button
@@ -127,7 +127,7 @@ export default function SettingsScreen() {
               variant="blue"
               fullWidth
               testID="settings-reports-button"
-              icon={<FileSpreadsheet size={18} color={colors.onAccent} strokeWidth={2.5} />}
+              icon={<FileSpreadsheet size={18} color={colors.onAccent} strokeWidth={2} />}
               onPress={() => router.push('/reports')}
             />
             {__DEV__ ? (
@@ -137,7 +137,7 @@ export default function SettingsScreen() {
                   variant="surface"
                   fullWidth
                   loading={busy}
-                  icon={<Database size={18} color={colors.text} strokeWidth={2.5} />}
+                  icon={<Database size={18} color={colors.text} strokeWidth={2} />}
                   onPress={() => void handleSeedDemo()}
                 />
                 <Button
@@ -145,7 +145,7 @@ export default function SettingsScreen() {
                   variant="surface"
                   fullWidth
                   loading={busy}
-                  icon={<Trash2 size={18} color={colors.text} strokeWidth={2.5} />}
+                  icon={<Trash2 size={18} color={colors.text} strokeWidth={2} />}
                   onPress={() => void handleResetDemo()}
                 />
               </>
@@ -154,33 +154,35 @@ export default function SettingsScreen() {
               label="App Onboarding Tour"
               variant="surface"
               fullWidth
-              icon={<HelpCircle size={18} color={colors.text} strokeWidth={2.5} />}
+              icon={<HelpCircle size={18} color={colors.text} strokeWidth={2} />}
               onPress={() => router.push('/onboarding')}
             />
           </View>
         </Card>
 
+        <Text style={[styles.groupLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+          PREFERENCES
+        </Text>
         <Card tone="surface">
-          <View style={{ gap: spacing.md }}>
-            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Appearance
-            </Text>
-            <Button
-              label={mode === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
-              variant="primary"
-              fullWidth
-              testID="settings-theme-toggle"
-              icon={
-                mode === 'dark' ? (
-                  <Sun size={18} color={colors.onAccent} strokeWidth={2.5} />
-                ) : (
-                  <Moon size={18} color={colors.onAccent} strokeWidth={2.5} />
-                )
-              }
-              onPress={toggleMode}
-            />
-          </View>
+          <Button
+            label={mode === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
+            variant="primary"
+            fullWidth
+            testID="settings-theme-toggle"
+            icon={
+              mode === 'dark' ? (
+                <Sun size={18} color="#171717" strokeWidth={2} />
+              ) : (
+                <Moon size={18} color="#171717" strokeWidth={2} />
+              )
+            }
+            onPress={toggleMode}
+          />
         </Card>
+
+        <Text style={[styles.groupLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+          ACCOUNT
+        </Text>
 
         <Button
           label="Log out"
@@ -243,4 +245,5 @@ const styles = StyleSheet.create({
   name: { fontSize: 20 },
   meta: { fontSize: 14, marginTop: 2 },
   sectionTitle: { fontSize: 16 },
+  groupLabel: { fontSize: 12, letterSpacing: 0.6, marginTop: 4 },
 });

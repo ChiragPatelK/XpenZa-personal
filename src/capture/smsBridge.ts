@@ -57,22 +57,42 @@ export async function readInboxSms(
   );
 }
 
+export interface SmsCursor {
+  beforeMs: number;
+  beforeId: string;
+}
+
+export interface SmsPaginationResult {
+  messages: RawSmsMessage[];
+  hasMore: boolean;
+  nextCursor: SmsCursor | null;
+}
+
 /**
- * Reads all inbox SMS since `sinceMs` using composite `(dateMs, id)` cursor
- * pagination so even > 500 messages sharing an identical timestamp never skip or repeat.
+ * Reads a bounded batch of inbox SMS since `sinceMs` starting from an optional
+ * composite `(beforeMs, beforeId)` cursor. Signals `hasMore` when `maxMessages`
+ * is reached before exhausting the inbox so callers can persist a continuation
+ * checkpoint and resume safely without skipping older messages.
  */
-export async function readInboxSmsPaginated(
+export async function readInboxSmsPageBatch(
   sinceMs: number,
-  pageSize = 500,
-  maxTotal = 20000
-): Promise<RawSmsMessage[]> {
+  options?: {
+    beforeMs?: number;
+    beforeId?: string;
+    pageSize?: number;
+    maxMessages?: number;
+  }
+): Promise<SmsPaginationResult> {
+  const pageSize = options?.pageSize ?? 500;
+  const maxMessages = options?.maxMessages ?? 5000;
   const all: RawSmsMessage[] = [];
   const seenIds = new Set<string>();
-  let beforeMs = 0;
-  let beforeId = '';
+  let beforeMs = options?.beforeMs ?? 0;
+  let beforeId = options?.beforeId ?? '';
+  let hasMore = false;
 
-  while (all.length < maxTotal) {
-    const batchLimit = Math.min(pageSize, maxTotal - all.length);
+  while (all.length < maxMessages) {
+    const batchLimit = Math.min(pageSize, maxMessages - all.length);
     const page = await readInboxSms(sinceMs, batchLimit, beforeMs, beforeId);
     if (page.length === 0) break;
 
@@ -90,9 +110,31 @@ export async function readInboxSmsPaginated(
     if (page.length < batchLimit || added === 0 || !tail) {
       break;
     }
+
     beforeMs = tail.dateMs;
     beforeId = tail.id;
+
+    if (all.length >= maxMessages) {
+      hasMore = true;
+      break;
+    }
   }
 
-  return all;
+  return {
+    messages: all,
+    hasMore,
+    nextCursor: hasMore ? { beforeMs, beforeId } : null,
+  };
+}
+
+/**
+ * Backward-compatible wrapper returning up to `maxTotal` messages.
+ */
+export async function readInboxSmsPaginated(
+  sinceMs: number,
+  pageSize = 500,
+  maxTotal = 20000
+): Promise<RawSmsMessage[]> {
+  const res = await readInboxSmsPageBatch(sinceMs, { pageSize, maxMessages: maxTotal });
+  return res.messages;
 }
