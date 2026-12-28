@@ -104,7 +104,7 @@ export default function HomeScreen() {
               label="Ask AI"
               variant="blue"
               icon={<Sparkles size={18} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={() => setToast({ message: 'Ask AI opens in Phase 14', tone: 'yellow' })}
+              onPress={() => router.push('/ask-ai')}
             />
             <Pressable
               accessibilityRole="button"

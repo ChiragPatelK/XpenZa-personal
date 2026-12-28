@@ -1,11 +1,13 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, LogOut, MessageSquare, Moon, Sun, User } from 'lucide-react-native';
+import { ArrowLeft, Database, FileSpreadsheet, HelpCircle, LogOut, MessageSquare, Moon, Sun, Trash2, User } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
-import { Button, Card } from '../src/components';
+import { Button, Card, Toast } from '../src/components';
+import { useExpenses } from '../src/expenses/ExpensesProvider';
 import { useFamily } from '../src/family/FamilyProvider';
+import { supabase } from '../src/lib/supabase';
 import { useTheme } from '../src/theme/ThemeProvider';
 
 export default function SettingsScreen() {
@@ -14,6 +16,47 @@ export default function SettingsScreen() {
   const { colors, fonts, spacing } = theme;
   const { user, profile, signOut } = useAuth();
   const { family, myRole } = useFamily();
+  const { refreshExpenses } = useExpenses();
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
+
+  const handleSeedDemo = async () => {
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc('seed_demo_data');
+      if (error) setToast({ message: error.message, tone: 'red' });
+      else {
+        await refreshExpenses();
+        setToast({ message: `Loaded ${(data as { inserted?: number })?.inserted ?? 30} demo expenses`, tone: 'green' });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete account?',
+      'This deletes your profile, reminders, and device tokens. Primary heads with other members must transfer headship first.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setBusy(true);
+            try {
+              const { error } = await supabase.rpc('delete_my_account');
+              if (error) setToast({ message: error.message, tone: 'red' });
+              else await signOut();
+            } finally {
+              setBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
@@ -67,6 +110,29 @@ export default function SettingsScreen() {
               icon={<MessageSquare size={18} color={colors.text} strokeWidth={2.5} />}
               onPress={() => router.push('/expense/sms')}
             />
+            <Button
+              label="Export PDF / CSV Reports"
+              variant="blue"
+              fullWidth
+              testID="settings-reports-button"
+              icon={<FileSpreadsheet size={18} color={colors.onAccent} strokeWidth={2.5} />}
+              onPress={() => router.push('/reports')}
+            />
+            <Button
+              label="Load 3-Month Demo Data"
+              variant="surface"
+              fullWidth
+              loading={busy}
+              icon={<Database size={18} color={colors.text} strokeWidth={2.5} />}
+              onPress={() => void handleSeedDemo()}
+            />
+            <Button
+              label="App Onboarding Tour"
+              variant="surface"
+              fullWidth
+              icon={<HelpCircle size={18} color={colors.text} strokeWidth={2.5} />}
+              onPress={() => router.push('/onboarding')}
+            />
           </View>
         </Card>
 
@@ -100,7 +166,21 @@ export default function SettingsScreen() {
           icon={<LogOut size={18} color={colors.onAccent} strokeWidth={2.5} />}
           onPress={() => void signOut()}
         />
+
+        <Button
+          label="Delete my account"
+          variant="surface"
+          fullWidth
+          loading={busy}
+          icon={<Trash2 size={18} color={colors.red} strokeWidth={2.5} />}
+          onPress={handleDeleteAccount}
+        />
       </ScrollView>
+      {toast ? (
+        <View style={{ position: 'absolute', left: 16, right: 16, bottom: 24 }}>
+          <Toast visible tone={toast.tone} message={toast.message} onDismiss={() => setToast(null)} />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }

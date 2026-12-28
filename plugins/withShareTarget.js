@@ -257,7 +257,7 @@ function withShareTarget(config) {
     if (!cfg.modResults.contents.includes('D:/x/cxx')) {
       cfg.modResults.contents = cfg.modResults.contents.replace(
         "namespace 'com.xpenza.app'",
-        `namespace 'com.xpenza.app'\n    externalNativeBuild {\n        cmake {\n            buildStagingDirectory file("D:/x/cxx")\n        }\n    }`
+        `namespace 'com.xpenza.app'\n    externalNativeBuild {\n        cmake {\n            buildStagingDirectory file("D:/a")\n        }\n    }`
       );
     }
     return cfg;

@@ -3,6 +3,13 @@ import { AppState, AppStateStatus } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { formatAuthError } from '../auth/errors';
 import { runSmsSync, shouldRunForegroundAutoSync } from '../capture/smsClient';
+import {
+  enqueueOfflineExpense,
+  flushOfflineQueue,
+  getOfflineQueue,
+  isNetworkOfflineError,
+  QueuedOfflineExpense,
+} from '../offline/offlineQueue';
 import { useFamily } from '../family/FamilyProvider';
 import { supabase } from '../lib/supabase';
 import type { Capture, Category, QuickTemplate, Transaction, Vendor, VendorRule } from '../types/database';
@@ -122,6 +129,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [vendorRules, setVendorRules] = useState<VendorRule[]>([]);
   const [templates, setTemplates] = useState<QuickTemplate[]>([]);
+  const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineExpense[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastDeleted, setLastDeleted] = useState<ExpenseListItem | null>(null);
 
@@ -181,13 +189,36 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     const catMap = new Map(categories.map((c) => [c.id, c.name]));
     const memberMap = new Map(members.map((m) => [m.user_id, m.profile_name]));
 
-    return rawTransactions.map((tx) => ({
+    const pendingItems: ExpenseListItem[] = offlineQueue.map((q) => ({
+      id: q.clientId,
+      client_id: q.clientId,
+      user_id: q.userId,
+      family_id: q.familyId,
+      type: 'expense',
+      amount: Number(paiseToAmountString(q.amountPaise)),
+      occurred_at: q.occurredAtIso,
+      vendor_id: null,
+      category_id: q.categoryId,
+      payment_method: q.paymentMethod ?? null,
+      note: q.note ?? null,
+      is_private: q.isPrivate,
+      status: 'pending_sync',
+      refund_of_id: null,
+      deleted_at: null,
+      created_at: q.queuedAt,
+      category_name: catMap.get(q.categoryId) ?? 'Other',
+      owner_name: 'You',
+    }));
+
+    const syncedItems = rawTransactions.map((tx) => ({
       ...tx,
       amount: Number(tx.amount),
       category_name: tx.category_id ? (catMap.get(tx.category_id) ?? 'Other') : null,
       owner_name: memberMap.get(tx.user_id) ?? (tx.user_id === user?.id ? 'You' : 'Member'),
     }));
-  }, [rawTransactions, categories, members, user?.id]);
+
+    return [...pendingItems, ...syncedItems];
+  }, [rawTransactions, offlineQueue, categories, members, user?.id]);
 
   const addExpense = useCallback(
     async (input: SaveExpenseInput): Promise<SaveExpenseResult> => {
@@ -205,6 +236,27 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (error || !data) {
+          if (error && isNetworkOfflineError(error) && family) {
+            const clientId = input.clientId || generateClientUuid();
+            const nextQueue = await enqueueOfflineExpense({
+              clientId,
+              userId: user.id,
+              familyId: family.id,
+              amountPaise: input.amountPaise,
+              categoryId: input.categoryId,
+              occurredAtIso: input.occurredAtIso,
+              paymentMethod: input.paymentMethod,
+              note: input.note,
+              isPrivate: input.isPrivate,
+              queuedAt: new Date().toISOString(),
+            });
+            setOfflineQueue(nextQueue);
+            return {
+              id: clientId,
+              error: null,
+              receiptWarning: 'Saved offline — will sync automatically when online.',
+            };
+          }
           return { id: null, error: formatAuthError(error ?? 'Could not save expense') };
         }
 
@@ -246,10 +298,31 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
         await refreshExpenses();
         return { id: savedTx.id, error: null, receiptWarning };
       } catch (err) {
+        if (isNetworkOfflineError(err) && family) {
+          const clientId = input.clientId || generateClientUuid();
+          const nextQueue = await enqueueOfflineExpense({
+            clientId,
+            userId: user.id,
+            familyId: family.id,
+            amountPaise: input.amountPaise,
+            categoryId: input.categoryId,
+            occurredAtIso: input.occurredAtIso,
+            paymentMethod: input.paymentMethod,
+            note: input.note,
+            isPrivate: input.isPrivate,
+            queuedAt: new Date().toISOString(),
+          });
+          setOfflineQueue(nextQueue);
+          return {
+            id: clientId,
+            error: null,
+            receiptWarning: 'Saved offline — will sync automatically when online.',
+          };
+        }
         return { id: null, error: formatAuthError(err) };
       }
     },
-    [user, refreshExpenses]
+    [user, family, refreshExpenses]
   );
 
   const updateExpense = useCallback(
@@ -675,6 +748,19 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
 
   const triggerGatedAutoSync = useCallback(async () => {
     if (!user || !family || loading || categories.length === 0) return;
+    try {
+      const queued = await getOfflineQueue();
+      setOfflineQueue(queued);
+      if (queued.length > 0) {
+        const flushed = await flushOfflineQueue();
+        setOfflineQueue(await getOfflineQueue());
+        if (flushed.synced > 0) {
+          await refreshExpenses();
+        }
+      }
+    } catch {
+      // ignore offline flush failure
+    }
     const now = Date.now();
     if (now - lastForegroundSyncRef.current < 30_000) return;
     lastForegroundSyncRef.current = now;
