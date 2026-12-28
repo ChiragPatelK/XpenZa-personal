@@ -11,7 +11,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { BottomSheet } from './BottomSheet';
 import { Button, ButtonVariant } from './Button';
 
-export type CaptureAction = 'cash' | 'text' | 'bill' | 'screenshot' | 'statement';
+export type CaptureAction = 'cash' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
 
 export interface QuickCaptureSheetProps {
   visible: boolean;
@@ -53,6 +53,13 @@ const ACTIONS: {
     subtitle: 'How to share from any payment app',
     variant: 'pink',
     icon: (c) => <ImageIcon size={20} color={c} strokeWidth={2.5} />,
+  },
+  {
+    key: 'sms',
+    label: 'Sync bank SMS',
+    subtitle: 'Read recent bank & UPI alerts',
+    variant: 'primary',
+    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2.5} />,
   },
   {
     key: 'statement',

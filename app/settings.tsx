@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, LogOut, Moon, Sun, User } from 'lucide-react-native';
+import { ArrowLeft, LogOut, MessageSquare, Moon, Sun, User } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { Button, Card } from '../src/components';
 import { useFamily } from '../src/family/FamilyProvider';
@@ -51,6 +51,22 @@ export default function SettingsScreen() {
                 </Text>
               ) : null}
             </View>
+          </View>
+        </Card>
+
+        <Card tone="surface">
+          <View style={{ gap: spacing.md }}>
+            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+              Capture
+            </Text>
+            <Button
+              label="Bank SMS sync"
+              variant="surface"
+              fullWidth
+              testID="settings-sms-sync-button"
+              icon={<MessageSquare size={18} color={colors.text} strokeWidth={2.5} />}
+              onPress={() => router.push('/expense/sms')}
+            />
           </View>
         </Card>
 

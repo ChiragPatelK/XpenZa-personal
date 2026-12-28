@@ -50,7 +50,8 @@
       ],
       "expo-font",
       "expo-secure-store",
-      "./plugins/withShareTarget"
+      "./plugins/withShareTarget",
+      "./plugins/withSmsReader"
     ],
     "experiments": {
       "typedRoutes": true

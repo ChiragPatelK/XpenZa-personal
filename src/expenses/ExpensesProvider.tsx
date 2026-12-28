@@ -1,6 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { formatAuthError } from '../auth/errors';
+import { runSmsSync, shouldRunForegroundAutoSync } from '../capture/smsClient';
 import { useFamily } from '../family/FamilyProvider';
 import { supabase } from '../lib/supabase';
 import type { Capture, Category, QuickTemplate, Transaction, Vendor, VendorRule } from '../types/database';
@@ -667,6 +669,44 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     },
     [user, refreshExpenses]
   );
+
+  const autoSyncRanRef = useRef<string | null>(null);
+  const lastForegroundSyncRef = useRef<number>(0);
+
+  const triggerGatedAutoSync = useCallback(async () => {
+    if (!user || !family || loading || categories.length === 0) return;
+    const now = Date.now();
+    if (now - lastForegroundSyncRef.current < 30_000) return;
+    lastForegroundSyncRef.current = now;
+    try {
+      const allowed = await shouldRunForegroundAutoSync();
+      if (!allowed) return;
+      const res = await runSmsSync({
+        lookbackDays: 7,
+        categories,
+        vendorRules,
+      });
+      if (res && (res.saved > 0 || res.transfers > 0 || res.flagged > 0)) {
+        await refreshExpenses();
+      }
+    } catch {
+      // Silent auto-sync failure should never disrupt app open
+    }
+  }, [user, family, loading, categories, vendorRules, refreshExpenses]);
+
+  useEffect(() => {
+    if (!user || !family || loading || categories.length === 0) return;
+    if (autoSyncRanRef.current !== user.id) {
+      autoSyncRanRef.current = user.id;
+      void triggerGatedAutoSync();
+    }
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        void triggerGatedAutoSync();
+      }
+    });
+    return () => sub.remove();
+  }, [user, family, loading, categories.length, triggerGatedAutoSync]);
 
   const value = useMemo<ExpensesContextValue>(
     () => ({

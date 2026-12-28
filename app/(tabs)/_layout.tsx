@@ -54,6 +54,10 @@ export default function TabsLayout() {
       router.push('/expense/screenshot');
       return;
     }
+    if (action === 'sms') {
+      router.push('/expense/sms');
+      return;
+    }
     setToastMessage(`${label} opens in its capture phase.`);
   };
 
