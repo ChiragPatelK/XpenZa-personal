@@ -86,6 +86,27 @@ interface ExpensesContextValue {
     items: { categoryId: string; name: string; amountPaise: number }[];
   }) => Promise<{ status: string | null; error: string | null; receiptWarning?: string | null }>;
   checkDuplicateFingerprint: (fingerprint: string) => Promise<boolean>;
+  saveScreenshotCapture: (input: {
+    clientId: string;
+    amountPaise: number;
+    categoryId: string;
+    occurredAtIso: string;
+    payee?: string | null;
+    paymentMethod?: string | null;
+    referenceNo?: string | null;
+    imageHash?: string | null;
+    isPrivate: boolean;
+    resolution?: 'auto' | 'merge' | 'keep_both';
+    mergeTargetId?: string | null;
+  }) => Promise<{
+    outcome: 'saved' | 'duplicate' | 'duplicate_image' | 'needs_choice' | 'merged' | 'kept_both' | null;
+    transactionId?: string | null;
+    candidateId?: string | null;
+    candidateNote?: string | null;
+    candidateOccurredAt?: string | null;
+    captureId?: string | null;
+    error: string | null;
+  }>;
 }
 
 const ExpensesContext = createContext<ExpensesContextValue | null>(null);
@@ -588,6 +609,65 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     [user, refreshExpenses]
   );
 
+  const saveScreenshotCapture = useCallback(
+    async (input: {
+      clientId: string;
+      amountPaise: number;
+      categoryId: string;
+      occurredAtIso: string;
+      payee?: string | null;
+      paymentMethod?: string | null;
+      referenceNo?: string | null;
+      imageHash?: string | null;
+      isPrivate: boolean;
+      resolution?: 'auto' | 'merge' | 'keep_both';
+      mergeTargetId?: string | null;
+    }) => {
+      if (!user) return { outcome: null, error: 'Not signed in' };
+      try {
+        const { data, error } = await supabase.rpc('save_screenshot_capture', {
+          p_client_id: input.clientId,
+          p_amount: paiseToAmountString(input.amountPaise),
+          p_category_id: input.categoryId,
+          p_occurred_at: input.occurredAtIso,
+          p_payee: input.payee ?? null,
+          p_payment_method: input.paymentMethod ?? 'UPI',
+          p_reference_no: input.referenceNo ?? null,
+          p_image_hash: input.imageHash ?? null,
+          p_is_private: input.isPrivate,
+          p_resolution: input.resolution ?? 'auto',
+          p_merge_target_id: input.mergeTargetId ?? null,
+        });
+        if (error || !data) {
+          return { outcome: null, error: formatAuthError(error ?? 'Could not save screenshot') };
+        }
+        const payload = data as {
+          outcome: 'saved' | 'duplicate' | 'duplicate_image' | 'needs_choice' | 'merged' | 'kept_both';
+          transaction_id?: string;
+          candidate_id?: string;
+          candidate_note?: string;
+          candidate_occurred_at?: string;
+          capture_id?: string;
+        };
+        if (payload.outcome !== 'needs_choice') {
+          await refreshExpenses();
+        }
+        return {
+          outcome: payload.outcome,
+          transactionId: payload.transaction_id ?? null,
+          candidateId: payload.candidate_id ?? null,
+          candidateNote: payload.candidate_note ?? null,
+          candidateOccurredAt: payload.candidate_occurred_at ?? null,
+          captureId: payload.capture_id ?? null,
+          error: null,
+        };
+      } catch (err) {
+        return { outcome: null, error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
   const value = useMemo<ExpensesContextValue>(
     () => ({
       expenses,
@@ -615,6 +695,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       saveVendorRule,
       saveBillScan,
       checkDuplicateFingerprint,
+      saveScreenshotCapture,
     }),
     [
       expenses,
@@ -641,6 +722,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       saveVendorRule,
       saveBillScan,
       checkDuplicateFingerprint,
+      saveScreenshotCapture,
     ]
   );
 

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { Stack, useRouter, useSegments } from 'expo-router';
@@ -18,6 +18,11 @@ import {
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { BudgetsProvider } from '../src/budgets/BudgetsProvider';
+import {
+  getInitialSharedImage,
+  setActiveSharedPayload,
+  subscribeToSharedImages,
+} from '../src/capture/shareBridge';
 import { ExpensesProvider } from '../src/expenses/ExpensesProvider';
 import { FamilyProvider, useFamily } from '../src/family/FamilyProvider';
 import { extractInviteCodeFromUrl } from '../src/family/invite';
@@ -33,6 +38,20 @@ function RootStack() {
   const { pendingInviteCode, setPendingInviteCode } = useFamily();
   const segments = useSegments();
   const router = useRouter();
+  const [hasPendingShare, setHasPendingShare] = useState(false);
+
+  useEffect(() => {
+    void getInitialSharedImage().then((payload) => {
+      if (payload) {
+        setActiveSharedPayload(payload);
+        setHasPendingShare(true);
+      }
+    });
+    return subscribeToSharedImages((payload) => {
+      setActiveSharedPayload(payload);
+      setHasPendingShare(true);
+    });
+  }, []);
 
   useEffect(() => {
     const handleJoinLink = async (url: string | null) => {
@@ -73,10 +92,18 @@ function RootStack() {
       return;
     }
 
+    if (session && hasPendingShare) {
+      const t = setTimeout(() => {
+        setHasPendingShare(false);
+        router.push('/expense/screenshot');
+      }, 0);
+      return () => clearTimeout(t);
+    }
+
     if (session && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [session, loading, isRecovery, pendingInviteCode, segments, router]);
+  }, [session, loading, isRecovery, pendingInviteCode, hasPendingShare, segments, router]);
 
   if (loading) {
     return (
@@ -103,6 +130,7 @@ function RootStack() {
         <Stack.Screen name="expense/add" options={{ headerShown: false }} />
         <Stack.Screen name="expense/text" options={{ headerShown: false }} />
         <Stack.Screen name="expense/bill" options={{ headerShown: false }} />
+        <Stack.Screen name="expense/screenshot" options={{ headerShown: false }} />
         <Stack.Screen name="expense/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
       </Stack>

@@ -43,3 +43,7 @@
 ## Phase 9: Bill Scan
 - **What we built:** Camera & Gallery receipt scanning (`app/expense/bill.tsx`) backed by `scan-bill` Edge Function (`IMAGE_MODEL_ORDER`: Gemini 3.5 Flash-Lite → Gemini 3.6 Flash → Qwen 3.8 27B via Groq), integer-paise category grouping & tax/discount/round-off allocation (`src/capture/billMath.ts`), duplicate bill/payment detection, and atomic all-or-nothing `save_bill_scan` RPC (`0012_bill_scan_rpc.sql`).
 - **Why this matters for the viva:** GST already included in item prices is never double-added, largest-remainder paise allocation avoids rounding drift, and mismatched bills are forced to `flagged` by the database.
+
+## Phase 10: Screenshot Sharing
+- **What we built:** Expo config plugin (`plugins/withShareTarget.js`) registering `ACTION_SEND` (`image/*`) in Android's share sheet with size limits, JPEG downscaling, SHA-256 hashing, and temp-file cleanup; `parse-screenshot` Edge Function; and concurrency-safe `save_screenshot_capture` RPC (`0013_screenshot_dedup_rpc.sql`) using `pg_advisory_xact_lock`.
+- **Why this matters for the viva:** Failed/pending/request/received screenshots are rejected, duplicate images or reference numbers never double-count, different reference numbers never merge, and uncertain matches ask the user to merge or keep both with Undo.
