@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -9,6 +9,7 @@ import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import { addRefundToExpense } from '../../src/money/familyMoney';
 import {
   formatIstDateTime,
+  generateClientUuid,
   paiseToAmountString,
   amountNumberToPaise,
   parseAmountToPaise,
@@ -53,6 +54,7 @@ export default function ExpenseDetailsScreen() {
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundAmount, setRefundAmount] = useState('');
   const [refundNote, setRefundNote] = useState('');
+  const refundOpIdRef = useRef<string | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
 
   const linkedRefunds = item
@@ -315,20 +317,24 @@ export default function ExpenseDetailsScreen() {
                         fullWidth
                         loading={saving}
                         onPress={async () => {
+                          if (saving) return;
                           const amt = Number(refundAmount);
                           if (!Number.isFinite(amt) || amt <= 0) {
                             setToast({ message: 'Enter valid refund amount', tone: 'red' });
                             return;
                           }
+                          if (!refundOpIdRef.current) refundOpIdRef.current = generateClientUuid();
                           setSaving(true);
                           try {
                             const res = await addRefundToExpense({
                               expenseId: item.id,
                               amount: amt,
                               note: refundNote,
+                              clientId: refundOpIdRef.current,
                             });
                             if (res.error) setToast({ message: res.error, tone: 'red' });
                             else {
+                              refundOpIdRef.current = null;
                               setRefundOpen(false);
                               setRefundAmount('');
                               setRefundNote('');

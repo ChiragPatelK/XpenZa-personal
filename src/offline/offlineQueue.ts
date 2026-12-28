@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import { supabase } from '../lib/supabase';
@@ -19,6 +20,8 @@ export interface QueuedOfflineExpense {
   note?: string;
   isPrivate: boolean;
   receiptUri?: string | null;
+  txSynced?: boolean;
+  serverTxId?: string | null;
   syncStatus: OfflineSyncStatus;
   retryCount: number;
   nextRetryAt: string | null;
@@ -84,11 +87,23 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
           retry_count INTEGER NOT NULL DEFAULT 0,
           next_retry_at TEXT,
           last_error TEXT,
-          queued_at TEXT NOT NULL
+          queued_at TEXT NOT NULL,
+          tx_synced INTEGER NOT NULL DEFAULT 0,
+          server_tx_id TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_offline_user_fam
           ON offline_expenses(user_id, family_id, queued_at DESC);
       `);
+      try {
+        await db.execAsync('ALTER TABLE offline_expenses ADD COLUMN tx_synced INTEGER NOT NULL DEFAULT 0;');
+      } catch {
+        // Column already exists
+      }
+      try {
+        await db.execAsync('ALTER TABLE offline_expenses ADD COLUMN server_tx_id TEXT;');
+      } catch {
+        // Column already exists
+      }
 
       // One-time migration from legacy SecureStore JSON array
       try {
@@ -146,6 +161,8 @@ function mapRow(r: Record<string, unknown>): QueuedOfflineExpense {
     note: typeof r.note === 'string' ? r.note : undefined,
     isPrivate: Number(r.is_private) === 1,
     receiptUri: typeof r.receipt_uri === 'string' ? r.receipt_uri : null,
+    txSynced: Number(r.tx_synced ?? 0) === 1,
+    serverTxId: typeof r.server_tx_id === 'string' ? r.server_tx_id : null,
     syncStatus: r.sync_status === 'failed' ? 'failed' : 'pending',
     retryCount: Number(r.retry_count ?? 0),
     nextRetryAt: typeof r.next_retry_at === 'string' ? r.next_retry_at : null,
@@ -176,6 +193,32 @@ export async function getOfflineQueue(
   return [];
 }
 
+async function persistDurableReceipt(clientId: string, receiptUri?: string | null): Promise<string | null> {
+  if (!receiptUri) return null;
+  try {
+    const docDir = FileSystem.documentDirectory;
+    if (!docDir) return receiptUri;
+    const dir = `${docDir}offline-receipts/`;
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    const dest = `${dir}${clientId}.jpg`;
+    if (receiptUri !== dest) {
+      await FileSystem.copyAsync({ from: receiptUri, to: dest });
+    }
+    return dest;
+  } catch {
+    return receiptUri;
+  }
+}
+
+async function cleanupDurableReceipt(receiptUri?: string | null): Promise<void> {
+  if (!receiptUri || !receiptUri.includes('offline-receipts/')) return;
+  try {
+    await FileSystem.deleteAsync(receiptUri, { idempotent: true });
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 export async function enqueueOfflineExpense(item: {
   clientId: string;
   userId: string;
@@ -189,14 +232,15 @@ export async function enqueueOfflineExpense(item: {
   receiptUri?: string | null;
   queuedAt: string;
 }): Promise<QueuedOfflineExpense[]> {
+  const durableReceipt = await persistDurableReceipt(item.clientId, item.receiptUri);
   return withQueueLock(async () => {
     const db = await getDb();
     await db.runAsync(
       `INSERT OR IGNORE INTO offline_expenses (
         client_id, user_id, family_id, amount_paise, category_id,
         occurred_at_iso, payment_method, note, is_private, receipt_uri,
-        sync_status, retry_count, next_retry_at, last_error, queued_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?)`,
+        sync_status, retry_count, next_retry_at, last_error, queued_at, tx_synced, server_tx_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, 0, NULL)`,
       [
         item.clientId,
         item.userId,
@@ -207,7 +251,7 @@ export async function enqueueOfflineExpense(item: {
         item.paymentMethod ?? null,
         item.note ?? null,
         item.isPrivate ? 1 : 0,
-        item.receiptUri ?? null,
+        durableReceipt,
         item.queuedAt,
       ]
     );
@@ -283,57 +327,73 @@ export async function flushOfflineQueue(
       }
 
       try {
-        const { data, error } = await supabase.rpc('save_manual_expense', {
-          p_client_id: item.clientId,
-          p_amount: paiseToAmountString(item.amountPaise),
-          p_category_id: item.categoryId,
-          p_occurred_at: item.occurredAtIso,
-          p_payment_method: item.paymentMethod ?? null,
-          p_note: item.note ?? null,
-          p_is_private: item.isPrivate,
-        });
+        let serverTxId = item.txSynced ? item.serverTxId ?? null : null;
 
-        if (error || !data) {
-          if (error && !isNetworkOfflineError(error)) {
-            // Permanent validation/server error -> mark failed so user can edit/delete
+        if (!serverTxId) {
+          const { data, error } = await supabase.rpc('save_manual_expense', {
+            p_client_id: item.clientId,
+            p_amount: paiseToAmountString(item.amountPaise),
+            p_category_id: item.categoryId,
+            p_occurred_at: item.occurredAtIso,
+            p_payment_method: item.paymentMethod ?? null,
+            p_note: item.note ?? null,
+            p_is_private: item.isPrivate,
+          });
+
+          if (error || !data) {
+            if (error && !isNetworkOfflineError(error)) {
+              await withQueueLock(async () => {
+                const db = await getDb();
+                await db.runAsync(
+                  `UPDATE offline_expenses
+                   SET sync_status = 'failed', last_error = ?
+                   WHERE client_id = ? AND user_id = ?`,
+                  [error.message || 'Validation failed', item.clientId, userId]
+                );
+              });
+              failed++;
+            } else {
+              const nextRetry = item.retryCount + 1;
+              await withQueueLock(async () => {
+                const db = await getDb();
+                await db.runAsync(
+                  `UPDATE offline_expenses
+                   SET retry_count = ?, next_retry_at = ?, last_error = ?
+                   WHERE client_id = ? AND user_id = ?`,
+                  [
+                    nextRetry,
+                    computeBackoffIso(nextRetry),
+                    error?.message || 'Network unavailable',
+                    item.clientId,
+                    userId,
+                  ]
+                );
+              });
+            }
+            continue;
+          }
+
+          serverTxId = (data as { id: string })?.id ?? null;
+          if (serverTxId) {
             await withQueueLock(async () => {
               const db = await getDb();
               await db.runAsync(
                 `UPDATE offline_expenses
-                 SET sync_status = 'failed', last_error = ?
+                 SET tx_synced = 1, server_tx_id = ?, last_error = NULL
                  WHERE client_id = ? AND user_id = ?`,
-                [error.message || 'Validation failed', item.clientId, userId]
-              );
-            });
-            failed++;
-          } else {
-            const nextRetry = item.retryCount + 1;
-            await withQueueLock(async () => {
-              const db = await getDb();
-              await db.runAsync(
-                `UPDATE offline_expenses
-                 SET retry_count = ?, next_retry_at = ?, last_error = ?
-                 WHERE client_id = ? AND user_id = ?`,
-                [
-                  nextRetry,
-                  computeBackoffIso(nextRetry),
-                  error?.message || 'Network unavailable',
-                  item.clientId,
-                  userId,
-                ]
+                [serverTxId, item.clientId, userId]
               );
             });
           }
-          continue;
         }
 
-        // Upload offline receipt if attached (best-effort; expense is already saved)
-        const savedTx = data as { id: string };
-        if (item.receiptUri && savedTx?.id) {
+        // Upload offline receipt independently; if it fails, keep row with tx_synced=1 so only receipt retries
+        if (item.receiptUri && serverTxId) {
+          let receiptOk = false;
           try {
             const response = await fetch(item.receiptUri);
             const buffer = await response.arrayBuffer();
-            const filePath = `${userId}/${savedTx.id}-${Date.now()}.jpg`;
+            const filePath = `${userId}/${serverTxId}-${Date.now()}.jpg`;
             const { error: uploadErr } = await supabase.storage
               .from('documents')
               .upload(filePath, buffer, { contentType: 'image/jpeg', upsert: false });
@@ -347,13 +407,36 @@ export async function flushOfflineQueue(
                 await supabase
                   .from('captures')
                   .update({ document_id: (docData as { id: string }).id })
-                  .eq('transaction_id', savedTx.id)
+                  .eq('transaction_id', serverTxId)
                   .eq('user_id', userId);
               }
+              receiptOk = true;
             }
           } catch {
-            // Receipt upload failure must not re-queue an already synced transaction
+            receiptOk = false;
           }
+
+          if (!receiptOk) {
+            const nextRetry = item.retryCount + 1;
+            await withQueueLock(async () => {
+              const db = await getDb();
+              await db.runAsync(
+                `UPDATE offline_expenses
+                 SET tx_synced = 1, server_tx_id = ?, retry_count = ?, next_retry_at = ?, last_error = ?
+                 WHERE client_id = ? AND user_id = ?`,
+                [
+                  serverTxId,
+                  nextRetry,
+                  computeBackoffIso(nextRetry),
+                  'Expense synced; receipt upload pending retry',
+                  item.clientId,
+                  userId,
+                ]
+              );
+            });
+            continue;
+          }
+          await cleanupDurableReceipt(item.receiptUri);
         }
 
         await deleteOfflineExpense(item.clientId, userId);

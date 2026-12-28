@@ -252,20 +252,23 @@ function withShareTarget(config) {
     return cfg;
   });
 
-  // Preserve Windows CMake short path & arm64-v8a across prebuild
+  // Optional portable CMake staging dir (via -PcmakeStagingDir=...) & configurable architectures
   config = withAppBuildGradle(config, (cfg) => {
-    if (!cfg.modResults.contents.includes('D:/x/cxx')) {
+    if (!cfg.modResults.contents.includes('cmakeStagingDir')) {
       cfg.modResults.contents = cfg.modResults.contents.replace(
         "namespace 'com.xpenza.app'",
-        `namespace 'com.xpenza.app'\n    externalNativeBuild {\n        cmake {\n            buildStagingDirectory file("D:/a")\n        }\n    }`
+        `namespace 'com.xpenza.app'\n    if (project.hasProperty("cmakeStagingDir")) {\n        externalNativeBuild {\n            cmake {\n                buildStagingDirectory file(project.property("cmakeStagingDir"))\n            }\n        }\n    }`
       );
     }
     return cfg;
   });
 
   config = withGradleProperties(config, (cfg) => {
-    const archProp = cfg.modResults.find((p) => p.type === 'property' && p.key === 'reactNativeArchitectures');
-    if (archProp) archProp.value = 'arm64-v8a';
+    const customArch = process.env.XPENZA_ANDROID_ARCHITECTURES;
+    if (customArch) {
+      const archProp = cfg.modResults.find((p) => p.type === 'property' && p.key === 'reactNativeArchitectures');
+      if (archProp) archProp.value = customArch;
+    }
     return cfg;
   });
 

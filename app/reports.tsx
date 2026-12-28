@@ -15,7 +15,7 @@ import {
   ReportPeriod,
 } from '../src/reports/reportExport';
 import { useTheme } from '../src/theme/ThemeProvider';
-import { getIstMonthKey, isValidMonthKey, shiftIstMonthKey } from '../src/utils/istDate';
+import { getIstMonthKey, isValidCalendarDateKey, isValidMonthKey, shiftIstMonthKey } from '../src/utils/istDate';
 
 type PeriodMode = 'this_month' | 'last_month' | 'custom';
 
@@ -39,7 +39,7 @@ export default function ReportsScreen() {
   const period = useMemo<ReportPeriod | null>(() => {
     if (mode === 'this_month') return { label: currentMonth, monthKey: currentMonth };
     if (mode === 'last_month') return { label: prevMonth, monthKey: prevMonth };
-    if (/^\d{4}-\d{2}-\d{2}$/.test(startDate.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(endDate.trim()) && startDate.trim() <= endDate.trim()) {
+    if (isValidCalendarDateKey(startDate) && isValidCalendarDateKey(endDate) && startDate.trim() <= endDate.trim()) {
       return {
         label: `${startDate.trim()}_to_${endDate.trim()}`,
         startDateKey: startDate.trim(),

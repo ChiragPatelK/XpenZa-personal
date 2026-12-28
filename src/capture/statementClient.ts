@@ -124,11 +124,22 @@ export async function loadAndMatchStatement(params: {
     });
 
     if (error || !data || data.error) {
+      let errPayload = data as { needsPassword?: boolean; wrongPassword?: boolean; error?: string } | null;
+      if (!errPayload && error && typeof error === 'object' && 'context' in error) {
+        const ctx = (error as { context?: { json?: () => Promise<unknown> } }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            errPayload = (await ctx.json()) as typeof errPayload;
+          } catch {
+            // ignore non-JSON HTTP error body
+          }
+        }
+      }
       return {
         ...empty,
-        needsPassword: Boolean(data?.needsPassword),
-        wrongPassword: Boolean(data?.wrongPassword),
-        error: data?.error || error?.message || 'Could not parse PDF statement.',
+        needsPassword: Boolean(errPayload?.needsPassword),
+        wrongPassword: Boolean(errPayload?.wrongPassword),
+        error: errPayload?.error || error?.message || 'Could not parse PDF statement.',
       };
     }
 

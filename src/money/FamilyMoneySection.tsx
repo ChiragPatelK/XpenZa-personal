@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ArrowDownLeft, Banknote, Bell, Check, HandCoins, Send, X } from 'lucide-react-native';
 import { BottomSheet, Button, Card, Chip, Input } from '../components';
 import { useExpenses } from '../expenses/ExpensesProvider';
+import { generateClientUuid } from '../expenses/money';
 import { FamilyMemberWithProfile } from '../family/FamilyProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import {
@@ -49,6 +50,11 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
   const [repayLoan, setRepayLoan] = useState<LoanWithDetails | null>(null);
   const [repayAmount, setRepayAmount] = useState('');
 
+  const incomeOpIdRef = useRef<string | null>(null);
+  const allowanceOpIdRef = useRef<string | null>(null);
+  const loanOpIdRef = useRef<string | null>(null);
+  const repayOpIdRef = useRef<string | null>(null);
+
   const otherMembers = members.filter((m) => m.user_id !== userId);
   const isHead = myRole === 'primary_head' || myRole === 'co_head';
   const nameOf = (uid: string) =>
@@ -70,16 +76,23 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
   }, []);
 
   const handleSaveIncome = async () => {
+    if (busy) return;
     const amt = Number(incomeAmount);
     if (!Number.isFinite(amt) || amt <= 0) {
       onToast('Enter a valid income amount', 'red');
       return;
     }
+    if (!incomeOpIdRef.current) incomeOpIdRef.current = generateClientUuid();
     setBusy(true);
     try {
-      const res = await addIncome({ amount: amt, note: incomeNote });
+      const res = await addIncome({
+        amount: amt,
+        note: incomeNote,
+        clientId: incomeOpIdRef.current,
+      });
       if (res.error) onToast(res.error, 'red');
       else {
+        incomeOpIdRef.current = null;
         setIncomeOpen(false);
         setIncomeAmount('');
         setIncomeNote('');
@@ -92,17 +105,25 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
   };
 
   const handleSendAllowance = async () => {
+    if (busy) return;
     const amt = Number(allowanceAmount);
     const recipient = allowanceRecipient || otherMembers[0]?.user_id;
     if (!recipient || !Number.isFinite(amt) || amt <= 0) {
       onToast('Select a member and enter a valid amount', 'red');
       return;
     }
+    if (!allowanceOpIdRef.current) allowanceOpIdRef.current = generateClientUuid();
     setBusy(true);
     try {
-      const res = await sendAllowance({ recipientId: recipient, amount: amt, note: allowanceNote });
+      const res = await sendAllowance({
+        recipientId: recipient,
+        amount: amt,
+        note: allowanceNote,
+        clientId: allowanceOpIdRef.current,
+      });
       if (res.error) onToast(res.error, 'red');
       else {
+        allowanceOpIdRef.current = null;
         setAllowanceOpen(false);
         setAllowanceAmount('');
         setAllowanceNote('');
@@ -115,12 +136,14 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
   };
 
   const handleCreateLoan = async () => {
+    if (busy) return;
     const amt = Number(loanAmount);
     const borrower = borrowerId || otherMembers[0]?.user_id;
     if (!borrower || !Number.isFinite(amt) || amt <= 0) {
       onToast('Select a borrower and enter a valid amount', 'red');
       return;
     }
+    if (!loanOpIdRef.current) loanOpIdRef.current = generateClientUuid();
     setBusy(true);
     try {
       const res = await createLoan({
@@ -128,9 +151,11 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
         amount: amt,
         reason: loanReason,
         dueDate: loanDue.trim() || null,
+        clientId: loanOpIdRef.current,
       });
       if (res.error) onToast(res.error, 'red');
       else {
+        loanOpIdRef.current = null;
         setLendOpen(false);
         setLoanAmount('');
         setLoanReason('');
@@ -144,6 +169,7 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
   };
 
   const handleRespond = async (loanId: string, decision: 'accepted' | 'rejected') => {
+    if (busy) return;
     setBusy(true);
     try {
       const res = await respondToLoan(loanId, decision);
@@ -158,17 +184,19 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
   };
 
   const handleRepay = async () => {
-    if (!repayLoan) return;
+    if (busy || !repayLoan) return;
     const amt = Number(repayAmount);
     if (!Number.isFinite(amt) || amt <= 0) {
       onToast('Enter a valid repayment amount', 'red');
       return;
     }
+    if (!repayOpIdRef.current) repayOpIdRef.current = generateClientUuid();
     setBusy(true);
     try {
-      const res = await recordLoanRepayment(repayLoan.id, amt);
+      const res = await recordLoanRepayment(repayLoan.id, amt, repayOpIdRef.current);
       if (res.error) onToast(res.error, 'red');
       else {
+        repayOpIdRef.current = null;
         setRepayLoan(null);
         setRepayAmount('');
         await loadLoans();

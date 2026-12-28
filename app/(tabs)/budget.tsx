@@ -9,6 +9,7 @@ import {
   DashboardScope,
   compareMonthsPaise,
   computeBudgetDashboard,
+  getIstMonthKey,
   getPreviousMonthKey,
 } from '../../src/budgets/calculations';
 import {
@@ -273,21 +274,36 @@ export default function BudgetTabScreen() {
           </View>
         ) : null}
 
-        {summary.hasBudgets ? (
-          <Card tone={summary.overspendPaise > 0 ? 'red' : 'yellow'}>
-            <Text style={[styles.tag, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-              {summary.overspendPaise > 0
-                ? 'OVER BUDGET'
-                : `YOU CAN SPEND TODAY (${summary.daysLeftInMonth} DAYS LEFT)`}
-            </Text>
-            <Amount
-              value={
-                (summary.overspendPaise > 0 ? summary.overspendPaise : summary.dailySafeLimitPaise) /
-                100
-              }
-              size="hero"
-              onAccentBackground
-            />
+        {summary.hasBudgets ? (() => {
+          const currentMonth = getIstMonthKey();
+          const isCurrent = selectedMonth === currentMonth;
+          const isPast = selectedMonth < currentMonth;
+          const heroLabel =
+            summary.overspendPaise > 0
+              ? 'OVER BUDGET'
+              : isCurrent
+                ? `YOU CAN SPEND TODAY (${summary.daysLeftInMonth} DAYS LEFT)`
+                : isPast
+                  ? 'MONTH REMAINING BUDGET'
+                  : 'PLANNED BUDGET';
+          const heroAmountPaise =
+            summary.overspendPaise > 0
+              ? summary.overspendPaise
+              : isCurrent
+                ? summary.dailySafeLimitPaise
+                : isPast
+                  ? summary.safeToSpendPaise
+                  : summary.totalBudgetPaise;
+          return (
+            <Card tone={summary.overspendPaise > 0 ? 'red' : 'yellow'}>
+              <Text style={[styles.tag, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                {heroLabel}
+              </Text>
+              <Amount
+                value={heroAmountPaise / 100}
+                size="hero"
+                onAccentBackground
+              />
             <View style={styles.summaryMeta}>
               <Text style={[styles.metaLine, { color: colors.onAccent, fontFamily: fonts.medium }]}>
                 Safe to spend: ₹{(summary.safeToSpendPaise / 100).toLocaleString('en-IN')} · Total
@@ -306,7 +322,8 @@ export default function BudgetTabScreen() {
               ) : null}
             </View>
           </Card>
-        ) : (
+          );
+        })() : (
           <EmptyState
             icon={<PiggyBank size={24} color={colors.onAccent} strokeWidth={2.5} />}
             title="No budgets for this month"

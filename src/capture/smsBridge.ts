@@ -52,13 +52,14 @@ export async function readInboxSms(
 }
 
 /**
- * Reads all inbox SMS since `sinceMs` using cursor pagination (`beforeMs`),
- * avoiding the Android native 500-message per-query cap.
+ * Reads all inbox SMS since `sinceMs` using inclusive `beforeMs` pagination and
+ * deduplicating by `(id, dateMs)` so messages sharing a timestamp across page
+ * boundaries are never skipped, supporting > 5,000 messages cleanly.
  */
 export async function readInboxSmsPaginated(
   sinceMs: number,
   pageSize = 500,
-  maxTotal = 5000
+  maxTotal = 20000
 ): Promise<RawSmsMessage[]> {
   const all: RawSmsMessage[] = [];
   const seenIds = new Set<string>();
@@ -86,7 +87,8 @@ export async function readInboxSmsPaginated(
     if (page.length < batchLimit || added === 0 || !Number.isFinite(minDateMs)) {
       break;
     }
-    beforeMs = minDateMs;
+    // Step below minDateMs if we didn't advance, otherwise use minDateMs (inclusive <=) so same-timestamp neighbors aren't missed
+    beforeMs = beforeMs > 0 && minDateMs >= beforeMs ? minDateMs - 1 : minDateMs;
   }
 
   return all;

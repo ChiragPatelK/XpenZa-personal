@@ -71,6 +71,38 @@ export function filterTransactions(
   });
 }
 
+export interface TransactionPresentation {
+  polarity: 'expense' | 'income' | 'neutral';
+  showSign: boolean;
+  statusBadge: 'pending' | 'failed' | 'flagged' | 'transfer' | null;
+}
+
+export function getTransactionPresentation(
+  item: Pick<ExpenseListItem, 'type' | 'status'>
+): TransactionPresentation {
+  const polarity: TransactionPresentation['polarity'] =
+    item.type === 'income' || item.type === 'refund'
+      ? 'income'
+      : item.type === 'transfer'
+        ? 'neutral'
+        : 'expense';
+
+  const statusBadge: TransactionPresentation['statusBadge'] =
+    item.status === 'pending_sync'
+      ? 'pending'
+      : item.status === 'flagged'
+        ? 'flagged'
+        : item.type === 'transfer'
+          ? 'transfer'
+          : null;
+
+  return {
+    polarity,
+    showSign: polarity !== 'neutral',
+    statusBadge,
+  };
+}
+
 export function calculateTotalsPaise(items: ExpenseListItem[]): {
   netExpensePaise: number;
   incomePaise: number;

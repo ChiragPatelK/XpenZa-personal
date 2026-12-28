@@ -11,6 +11,7 @@ import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
   calculateTotalsPaise,
   getIstDateKey,
+  getTransactionPresentation,
   groupByIstDay,
   isMaskedPrivateEntry,
 } from '../../src/expenses/history';
@@ -64,7 +65,7 @@ export default function HomeScreen() {
         currentUserId: user?.id ?? null,
       }),
       flaggedOwn: flagged,
-      dayGroups: groupByIstDay(expenses),
+      dayGroups: groupByIstDay(expenses.slice(0, 30)),
     };
   }, [expenses, currentMonthBudgets, categories, todayKey, monthPrefix, user, isHead]);
 
@@ -321,12 +322,17 @@ export default function HomeScreen() {
                               {!masked && item.note ? ` · ${item.note}` : ''}
                             </Text>
                           </View>
-                          <Amount
-                            value={item.amount}
-                            size="md"
-                            polarity={item.type === 'income' ? 'income' : 'expense'}
-                            showSign
-                          />
+                          {(() => {
+                            const pres = getTransactionPresentation(item);
+                            return (
+                              <Amount
+                                value={item.amount}
+                                size="md"
+                                polarity={pres.polarity}
+                                showSign={pres.showSign}
+                              />
+                            );
+                          })()}
                         </View>
                       </Card>
                     </Pressable>

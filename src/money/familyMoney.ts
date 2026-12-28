@@ -54,9 +54,10 @@ export async function addIncome(params: {
   note?: string;
   paymentMethod?: string;
   isPrivate?: boolean;
+  clientId?: string;
 }): Promise<{ error: string | null }> {
   const { error } = await supabase.rpc('add_income', {
-    p_client_id: generateClientUuid(),
+    p_client_id: params.clientId ?? generateClientUuid(),
     p_amount: params.amount,
     p_note: params.note ?? null,
     p_payment_method: params.paymentMethod ?? 'Bank',
@@ -69,9 +70,10 @@ export async function sendAllowance(params: {
   recipientId: string;
   amount: number;
   note?: string;
+  clientId?: string;
 }): Promise<{ error: string | null }> {
   const { error } = await supabase.rpc('send_allowance', {
-    p_client_id: generateClientUuid(),
+    p_client_id: params.clientId ?? generateClientUuid(),
     p_recipient_id: params.recipientId,
     p_amount: params.amount,
     p_note: params.note ?? null,
@@ -83,9 +85,10 @@ export async function addRefundToExpense(params: {
   expenseId: string;
   amount: number;
   note?: string;
+  clientId?: string;
 }): Promise<{ error: string | null }> {
   const { error } = await supabase.rpc('add_refund', {
-    p_client_id: generateClientUuid(),
+    p_client_id: params.clientId ?? generateClientUuid(),
     p_refund_of_id: params.expenseId,
     p_amount: params.amount,
     p_note: params.note ?? null,
@@ -115,12 +118,14 @@ export async function createLoan(params: {
   amount: number;
   reason?: string;
   dueDate?: string | null;
+  clientId?: string;
 }): Promise<{ error: string | null }> {
   const { error } = await supabase.rpc('create_loan', {
     p_borrower_id: params.borrowerId,
     p_amount: params.amount,
     p_reason: params.reason ?? null,
     p_due_date: params.dueDate ?? null,
+    p_client_id: params.clientId ?? generateClientUuid(),
   });
   return { error: error ? error.message : null };
 }

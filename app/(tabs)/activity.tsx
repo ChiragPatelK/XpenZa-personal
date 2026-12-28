@@ -22,6 +22,7 @@ import {
   ActivityTypeFilter,
   calculateTotalsPaise,
   filterTransactions,
+  getTransactionPresentation,
   isMaskedPrivateEntry,
 } from '../../src/expenses/history';
 import { formatIstDateTime } from '../../src/expenses/money';
@@ -265,24 +266,38 @@ export default function ActivityTabScreen() {
           </View>
         </Card>
 
-        {mergeMode ? (
-          <Card tone="blue">
-            <View style={{ gap: spacing.sm }}>
-              <Text style={[styles.mergeText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-                Select 2 of your own entries to merge ({selectedIds.length}/2 selected).
-              </Text>
-              {selectedIds.length === 2 ? (
-                <Button
-                  label="Merge selected"
-                  variant="primary"
-                  fullWidth
-                  loading={merging}
-                  onPress={handleMerge}
-                />
-              ) : null}
-            </View>
-          </Card>
-        ) : null}
+        {mergeMode ? (() => {
+          const keepTx = selectedIds[0] ? expenses.find((e) => e.id === selectedIds[0]) : null;
+          const mergeTx = selectedIds[1] ? expenses.find((e) => e.id === selectedIds[1]) : null;
+          return (
+            <Card tone="blue">
+              <View style={{ gap: spacing.sm }}>
+                <Text style={[styles.mergeText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                  Duplicate consolidation ({selectedIds.length}/2 selected) — kept entry retains its amount.
+                </Text>
+                {keepTx ? (
+                  <Text style={[styles.subText, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+                    Keep: ₹{keepTx.amount} · {keepTx.category_name ?? 'Other'} ({formatIstDateTime(keepTx.occurred_at)})
+                  </Text>
+                ) : null}
+                {mergeTx ? (
+                  <Text style={[styles.subText, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+                    Consolidate duplicate: ₹{mergeTx.amount} · {mergeTx.category_name ?? 'Other'} ({formatIstDateTime(mergeTx.occurred_at)})
+                  </Text>
+                ) : null}
+                {selectedIds.length === 2 ? (
+                  <Button
+                    label="Confirm duplicate merge"
+                    variant="primary"
+                    fullWidth
+                    loading={merging}
+                    onPress={handleMerge}
+                  />
+                ) : null}
+              </View>
+            </Card>
+          );
+        })() : null}
 
         {showSpendMap ? (
           treemapBlocks.length === 0 ? (
@@ -408,19 +423,18 @@ export default function ActivityTabScreen() {
                       </Text>
                     ) : null}
                   </View>
-                  <Amount
-                    value={item.amount}
-                    size="md"
-                    polarity={
-                      item.type === 'income' || item.type === 'refund'
-                        ? 'income'
-                        : item.type === 'transfer'
-                          ? 'neutral'
-                          : 'expense'
-                    }
-                    showSign={item.type !== 'transfer'}
-                    onAccentBackground={isSelected}
-                  />
+                  {(() => {
+                    const pres = getTransactionPresentation(item);
+                    return (
+                      <Amount
+                        value={item.amount}
+                        size="md"
+                        polarity={pres.polarity}
+                        showSign={pres.showSign}
+                        onAccentBackground={isSelected}
+                      />
+                    );
+                  })()}
                 </View>
               </Card>
             </Pressable>

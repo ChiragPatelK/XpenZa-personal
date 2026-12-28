@@ -281,6 +281,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
               paymentMethod: input.paymentMethod,
               note: input.note,
               isPrivate: input.isPrivate,
+              receiptUri: input.receiptUri ?? null,
               queuedAt: new Date().toISOString(),
             });
             setOfflineQueue(nextQueue);
@@ -837,6 +838,22 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     });
     return () => sub.remove();
   }, [user, family, loading, categories.length, triggerGatedAutoSync]);
+
+  // Periodically retry pending offline queue items while app remains open so connectivity restoration syncs automatically
+  useEffect(() => {
+    if (!user || !family) return;
+    const hasPending = offlineQueue.some((q) => q.syncStatus === 'pending');
+    if (!hasPending) return;
+    const timer = setInterval(() => {
+      void flushOfflineQueue(user.id, family.id).then(async (res) => {
+        setOfflineQueue(await getOfflineQueue(user.id, family.id));
+        if (res.synced > 0) {
+          await refreshExpenses();
+        }
+      }).catch(() => {});
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [user, family, offlineQueue, refreshExpenses]);
 
   const offlineCounts = useMemo(
     () => ({

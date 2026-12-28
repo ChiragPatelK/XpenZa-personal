@@ -15,6 +15,7 @@ interface BudgetsContextValue {
   selectedMonth: string;
   setSelectedMonth: (month: string) => void;
   loading: boolean;
+  loadError: string | null;
   refreshBudgets: () => Promise<void>;
   upsertBudget: (
     categoryId: string,
@@ -37,11 +38,13 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
   const [budgetsByKey, setBudgetsByKey] = useState<Record<string, Budget[]>>({});
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const refreshBudgets = useCallback(async () => {
     if (!user) {
       setBudgetsByKey({});
       setNotifications([]);
+      setLoadError(null);
       setLoading(false);
       return;
     }
@@ -51,14 +54,14 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
 
     setLoading(true);
     try {
-      const [{ data: bData }, { data: nData }] = await Promise.all([
+      const [bRes, nRes] = await Promise.all([
         family
           ? supabase
               .from('budgets')
               .select('*')
               .eq('family_id', family.id)
               .in('month', monthsToFetch)
-          : Promise.resolve({ data: [] as Budget[] }),
+          : Promise.resolve({ data: [] as Budget[], error: null }),
         supabase
           .from('notifications')
           .select('*')
@@ -68,8 +71,14 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
           .limit(20),
       ]);
 
+      if (bRes.error || nRes.error) {
+        setLoadError(formatAuthError(bRes.error ?? nRes.error));
+        return;
+      }
+
+      setLoadError(null);
       if (family) {
-        const fetched = (bData as Budget[] | null) ?? [];
+        const fetched = (bRes.data as Budget[] | null) ?? [];
         setBudgetsByKey((prev) => {
           const next = { ...prev };
           for (const m of monthsToFetch) {
@@ -78,7 +87,9 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
           return next;
         });
       }
-      setNotifications((nData as NotificationRecord[] | null) ?? []);
+      setNotifications((nRes.data as NotificationRecord[] | null) ?? []);
+    } catch (err) {
+      setLoadError(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -100,29 +111,13 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
     ): Promise<{ error: string | null }> => {
       if (!family) return { error: 'Join or create a family first' };
       try {
-        let lookup = supabase
-          .from('budgets')
-          .select('id')
-          .eq('family_id', family.id)
-          .eq('category_id', categoryId)
-          .eq('month', month);
-
-        lookup = memberId ? lookup.eq('member_id', memberId) : lookup.is('member_id', null);
-        const { data: existing } = await lookup.maybeSingle();
-
         const amountStr = paiseToAmountString(amountPaise);
-        const { error } = existing
-          ? await supabase
-              .from('budgets')
-              .update({ amount: amountStr })
-              .eq('id', (existing as { id: string }).id)
-          : await supabase.from('budgets').insert({
-              family_id: family.id,
-              member_id: memberId,
-              category_id: categoryId,
-              month,
-              amount: amountStr,
-            });
+        const { error } = await supabase.rpc('upsert_budget', {
+          p_category_id: categoryId,
+          p_amount: amountStr,
+          p_month: month,
+          p_member_id: memberId,
+        });
 
         if (error) return { error: formatAuthError(error) };
         await refreshBudgets();
@@ -183,6 +178,7 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
       selectedMonth,
       setSelectedMonth,
       loading,
+      loadError,
       refreshBudgets,
       upsertBudget,
       deleteBudget,
@@ -195,6 +191,7 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
       budgetAlertCount,
       selectedMonth,
       loading,
+      loadError,
       refreshBudgets,
       upsertBudget,
       deleteBudget,

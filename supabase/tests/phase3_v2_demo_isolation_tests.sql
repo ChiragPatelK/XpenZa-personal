@@ -16,9 +16,13 @@ BEGIN
   INSERT INTO public.families (id, name) VALUES (v_fam_id, 'V2 P3 Family');
   INSERT INTO public.family_members (family_id, user_id, role) VALUES (v_fam_id, v_uid, 'primary_head');
 
+  -- Genuine budget (₹100 on Food) + Genuine expense (₹25 on non-Food or Food)
+  INSERT INTO public.budgets (family_id, category_id, month, amount)
+  VALUES (v_fam_id, v_cat_id, to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'), 100.00);
+
   -- Genuine expense
   INSERT INTO public.transactions (user_id, family_id, type, amount, occurred_at, category_id, note, is_demo)
-  VALUES (v_uid, v_fam_id, 'expense', 250.00, now(), v_cat_id, 'Real Coffee', false);
+  VALUES (v_uid, v_fam_id, 'expense', 25.00, now(), v_cat_id, 'Real Coffee', false);
 
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid::text, 'role', 'authenticated')::text, true);
   PERFORM set_config('role', 'authenticated', true);
@@ -26,6 +30,12 @@ BEGIN
   -- 1. Seed demo data -> inserts 30 rows with is_demo = true
   v_res := public.seed_demo_data();
   ASSERT (v_res->>'inserted')::int = 30, 'FAIL: expected 30 demo rows';
+
+  -- 1b. visible_transactions() must exclude all 30 demo rows and return only Real Coffee
+  ASSERT (SELECT COUNT(*) FROM public.visible_transactions()) = 1, 'FAIL: visible_transactions leaked demo rows';
+
+  -- 1c. Demo rows must NOT trigger genuine budget alerts
+  ASSERT NOT EXISTS (SELECT 1 FROM public.budget_alert_logs WHERE family_id = v_fam_id), 'FAIL: demo rows triggered genuine budget alert';
 
   -- 2. Repeated seeding -> inserts 0 duplicates
   v_res := public.seed_demo_data();

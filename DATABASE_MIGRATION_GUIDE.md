@@ -10,3 +10,8 @@
 - `supabase/migrations/0020_demo_data_isolation.sql`: Adds `is_demo boolean NOT NULL DEFAULT false` on `transactions`, idempotent `seed_demo_data()`, and `reset_demo_data()`.
 - `supabase/migrations/0021_financial_invariants.sql`: Adds `client_id` idempotency to `record_loan_repayment` and `trg_check_expense_refund_invariant` preventing shrinking expenses below linked refunds.
 - `supabase/migrations/0022_ai_query_fixes.sql`: Fixes `b.amount` in `ai_query_budget_status`, restricts family-wide budgets to heads, fixes `ORDER BY net_spend DESC` in `ai_query_top_categories`, and excludes `is_demo = true` from AI RPCs.
+- `supabase/migrations/0023_demo_isolation_complete.sql`: Filters `t.is_demo = false` inside `visible_transactions()` and `evaluate_category_budget_alerts()`.
+- `supabase/migrations/0024_financial_idempotency.sql`: Drops ambiguous 2-arg `record_loan_repayment` overload and adds `client_id` idempotency to `loans` & `create_loan`.
+- `supabase/migrations/0025_refund_and_merge_invariants.sql`: Enforces refund/expense/delete/restore invariants, deterministic `FOR UPDATE` locking, and `original_refund_of_id` restoration in `split_transaction`.
+- `supabase/migrations/0026_bill_scan_idempotency.sql`: Makes `save_bill_scan` idempotent for `documents` and `bill_items` per `p_batch_client_id`.
+- `supabase/migrations/0027_atomic_budget_upsert.sql`: Adds atomic `upsert_budget` RPC with advisory locking and budget alert evaluation.

@@ -36,7 +36,7 @@ function RootStack() {
   const { mode, theme } = useTheme();
   const { session, loading, isRecovery } = useAuth();
   const { pendingInviteCode, setPendingInviteCode } = useFamily();
-  const segments = useSegments();
+  const segments: readonly string[] = useSegments();
   const router = useRouter();
   const [hasPendingShare, setHasPendingShare] = useState(false);
 

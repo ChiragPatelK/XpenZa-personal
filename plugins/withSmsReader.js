@@ -36,7 +36,7 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
     val uri = Uri.parse("content://sms/inbox")
     val projection = arrayOf("_id", "address", "body", "date")
     val hasBefore = beforeMs > 0.0
-    val selection = if (hasBefore) "date >= ? AND date < ?" else "date >= ?"
+    val selection = if (hasBefore) "date >= ? AND date <= ?" else "date >= ?"
     val selectionArgs = if (hasBefore) {
       arrayOf(sinceMs.toLong().toString(), beforeMs.toLong().toString())
     } else {
@@ -49,7 +49,7 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
         projection,
         selection,
         selectionArgs,
-        "date DESC"
+        "date DESC, _id DESC"
       )?.use { cursor ->
         val idxId = cursor.getColumnIndex("_id")
         val idxAddr = cursor.getColumnIndex("address")
