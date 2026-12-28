@@ -6,6 +6,7 @@ import { ArrowLeft, Check, GitFork, Lock, Trash2 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { Amount, Button, Card, Chip, EmptyState, ImageViewerModal, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import { addRefundToExpense } from '../../src/money/familyMoney';
 import {
   formatIstDateTime,
   paiseToAmountString,
@@ -26,6 +27,7 @@ export default function ExpenseDetailsScreen() {
   const {
     expenses,
     categories,
+    refreshExpenses,
     updateExpense,
     softDeleteExpense,
     getSignedReceiptUrl,
@@ -48,7 +50,15 @@ export default function ExpenseDetailsScreen() {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [saving, setSaving] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundNote, setRefundNote] = useState('');
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
+
+  const linkedRefunds = item
+    ? expenses.filter((e) => e.type === 'refund' && e.refund_of_id === item.id)
+    : [];
+  const refundedTotal = linkedRefunds.reduce((acc, r) => acc + Number(r.amount), 0);
 
   useEffect(() => {
     if (!item || !isOwner) return;
@@ -265,6 +275,74 @@ export default function ExpenseDetailsScreen() {
                     else setToast({ message: 'Entry approved', tone: 'green' });
                   }}
                 />
+              ) : null}
+
+              {item.type === 'expense' ? (
+                <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
+                  <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
+                    Refunds / Cashback (Net: ₹{Math.max(0, Number(item.amount) - refundedTotal).toFixed(2)})
+                  </Text>
+                  {linkedRefunds.map((rf) => (
+                    <Text key={rf.id} style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                      • -₹{Number(rf.amount).toFixed(2)} ({rf.note || 'Refund'})
+                    </Text>
+                  ))}
+                  {!refundOpen ? (
+                    <Button
+                      label="Add Refund / Cashback"
+                      variant="green"
+                      fullWidth
+                      onPress={() => setRefundOpen(true)}
+                    />
+                  ) : (
+                    <View style={{ gap: spacing.sm }}>
+                      <Input
+                        label="Refund Amount (₹)"
+                        value={refundAmount}
+                        onChangeText={setRefundAmount}
+                        keyboardType="decimal-pad"
+                        placeholder="e.g. 150"
+                      />
+                      <Input
+                        label="Refund Note"
+                        value={refundNote}
+                        onChangeText={setRefundNote}
+                        placeholder="e.g. Swiggy item missing"
+                      />
+                      <Button
+                        label="Save Refund"
+                        variant="green"
+                        fullWidth
+                        loading={saving}
+                        onPress={async () => {
+                          const amt = Number(refundAmount);
+                          if (!Number.isFinite(amt) || amt <= 0) {
+                            setToast({ message: 'Enter valid refund amount', tone: 'red' });
+                            return;
+                          }
+                          setSaving(true);
+                          try {
+                            const res = await addRefundToExpense({
+                              expenseId: item.id,
+                              amount: amt,
+                              note: refundNote,
+                            });
+                            if (res.error) setToast({ message: res.error, tone: 'red' });
+                            else {
+                              setRefundOpen(false);
+                              setRefundAmount('');
+                              setRefundNote('');
+                              await refreshExpenses();
+                              setToast({ message: 'Refund linked', tone: 'green' });
+                            }
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                      />
+                    </View>
+                  )}
+                </View>
               ) : null}
 
               {captures.filter((c) => c.original_transaction_id && c.original_transaction_id !== item.id)

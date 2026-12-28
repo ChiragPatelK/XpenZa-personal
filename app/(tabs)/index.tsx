@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -16,7 +16,9 @@ import {
 } from '../../src/expenses/history';
 import { formatIstDateTime } from '../../src/expenses/money';
 import { useFamily } from '../../src/family/FamilyProvider';
+import { fetchBillReminders, getUpcomingReminders, markBillReminderPaid } from '../../src/money/familyMoney';
 import { useTheme } from '../../src/theme/ThemeProvider';
+import type { BillReminder } from '../../src/types/database';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -31,6 +33,16 @@ export default function HomeScreen() {
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
   );
+  const [reminders, setReminders] = useState<BillReminder[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    void fetchBillReminders().then((r) => {
+      if (!r.error) setReminders(r.reminders);
+    });
+  }, [user, expenses]);
+
+  const upcomingBills = useMemo(() => getUpcomingReminders(reminders, 7), [reminders]);
 
   const todayKey = getIstDateKey(new Date());
   const monthPrefix = getIstMonthKey();
@@ -160,6 +172,36 @@ export default function HomeScreen() {
             </Text>
           ) : null}
         </Card>
+
+        {upcomingBills.length > 0 ? (
+          <Card tone="surface">
+            <View style={{ gap: spacing.xs }}>
+              <Text style={[styles.tag, { color: colors.text, fontFamily: fonts.bold }]}>
+                BILLS DUE IN NEXT 7 DAYS ({upcomingBills.length})
+              </Text>
+              {upcomingBills.map((b) => (
+                <View key={b.id} style={styles.monthRow}>
+                  <Text style={[styles.monthLabel, { color: colors.text, fontFamily: fonts.medium, flex: 1 }]}>
+                    {b.name} · ₹{Number(b.amount).toFixed(0)} (Due {b.next_due})
+                  </Text>
+                  <Button
+                    label="Paid"
+                    variant="green"
+                    onPress={async () => {
+                      const res = await markBillReminderPaid(b.id);
+                      if (res.error) setToast({ message: res.error, tone: 'red' });
+                      else {
+                        const r = await fetchBillReminders();
+                        if (!r.error) setReminders(r.reminders);
+                        setToast({ message: 'Bill marked paid', tone: 'green' });
+                      }
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          </Card>
+        ) : null}
 
         {flaggedOwn.length > 0 ? (
           <View style={{ gap: spacing.sm }}>

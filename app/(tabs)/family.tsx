@@ -16,6 +16,7 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { BottomSheet, Button, Card, Chip, Input, Toast } from '../../src/components';
 import { FamilyMemberWithProfile, useFamily } from '../../src/family/FamilyProvider';
 import { buildInviteLink, normalizeInviteCode, validateInviteCode } from '../../src/family/invite';
+import { FamilyMoneySection } from '../../src/money/FamilyMoneySection';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 type SetupTab = 'create' | 'join';
@@ -385,6 +386,15 @@ export default function FamilyTabScreen() {
                 );
               })}
             </View>
+
+            {user ? (
+              <FamilyMoneySection
+                userId={user.id}
+                myRole={myRole}
+                members={members}
+                onToast={(message, tone) => setToast({ message, tone })}
+              />
+            ) : null}
 
             <Button
               label="Leave family"

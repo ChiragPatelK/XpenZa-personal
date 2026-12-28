@@ -24,6 +24,7 @@ import {
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import { paiseToAmountString, parseAmountToPaise } from '../../src/expenses/money';
 import { useFamily } from '../../src/family/FamilyProvider';
+import { BillRemindersSection } from '../../src/money/BillRemindersSection';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 function formatMonthTitle(monthKey: string): string {
@@ -431,6 +432,13 @@ export default function BudgetTabScreen() {
               );
             })}
           </View>
+        ) : null}
+
+        {user ? (
+          <BillRemindersSection
+            userId={user.id}
+            onToast={(message, tone) => setToast({ message, tone })}
+          />
         ) : null}
       </ScrollView>
 
