@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Check, Lock, Sparkles } from 'lucide-react-native';
+import { ChevronLeft, Check, Lock, Sparkles } from 'lucide-react-native';
 import { parseExpenseText } from '../../src/capture/textClient';
 import type { ParsedExpenseDraft } from '../../src/capture/textParser';
 import { Amount, Button, Card, Chip, DateTimePickerField, Input, Toast } from '../../src/components';
@@ -151,8 +151,8 @@ export default function TextEntryScreen() {
         <View style={styles.headerRow}>
           <Button
             label="Back"
-            variant="surface"
-            icon={<ArrowLeft size={18} color={colors.text} strokeWidth={2.5} />}
+            variant="secondary"
+            icon={<ChevronLeft size={18} color={colors.primary} strokeWidth={2.2} />}
             onPress={() => router.back()}
           />
           <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
@@ -181,8 +181,8 @@ export default function TextEntryScreen() {
               testID="input-text-sentence"
             />
             <Button
-              label="Parse drafts"
-              variant="blue"
+              label="Review entries"
+              variant="primary"
               fullWidth
               loading={parsing}
               testID="parse-text-button"

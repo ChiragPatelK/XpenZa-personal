@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -9,12 +9,12 @@ export interface FloatingAIButtonProps {
 }
 
 /**
- * Contextual side-mounted Ask AI trigger docked to the lower-right edge.
- * Automatically hides when the keyboard is open so it never covers form inputs.
+ * Vertical blue "Ask AI" side tab matching XpenZa-UX.html reference.
+ * Automatically hides when the keyboard is open.
  */
 export function FloatingAIButton({ onPress, testID = 'floating-ai-button' }: FloatingAIButtonProps) {
   const { theme } = useTheme();
-  const { colors, touchTarget } = theme;
+  const { colors, fonts } = theme;
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -37,17 +37,16 @@ export function FloatingAIButton({ onPress, testID = 'floating-ai-button' }: Flo
       style={({ pressed }) => [
         styles.pill,
         {
-          minHeight: touchTarget.minSize,
-          minWidth: touchTarget.minSize,
-          backgroundColor: colors.walletCard,
-          borderColor: colors.border,
+          backgroundColor: colors.primary,
           shadowColor: colors.shadow,
-          opacity: pressed ? 0.85 : 0.96,
-          transform: pressed ? [{ scale: 0.96 }] : [{ scale: 1 }],
+          opacity: pressed ? 0.88 : 0.98,
         },
       ]}
     >
-      <Sparkles size={20} color="#F2B137" strokeWidth={2.2} />
+      <View style={styles.inner}>
+        <Sparkles size={13} color="#FFFFFF" strokeWidth={2.2} />
+        <Text style={[styles.label, { fontFamily: fonts.bold }]}>Ask AI</Text>
+      </View>
     </Pressable>
   );
 }
@@ -56,19 +55,30 @@ const styles = StyleSheet.create({
   pill: {
     position: 'absolute',
     right: 0,
-    bottom: 120,
-    paddingLeft: 14,
-    paddingRight: 12,
-    borderTopLeftRadius: 24,
-    borderBottomLeftRadius: 24,
-    borderWidth: 1,
-    borderRightWidth: 0,
+    bottom: 132,
+    width: 30,
+    height: 88,
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOffset: { width: -2, height: 2 },
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
+    shadowOffset: { width: -1, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
     elevation: 5,
     zIndex: 40,
+  },
+  inner: {
+    width: 80,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    transform: [{ rotate: '-90deg' }],
+  },
+  label: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    letterSpacing: 0.2,
   },
 });

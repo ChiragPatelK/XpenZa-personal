@@ -287,9 +287,9 @@ export default function BillScanScreen() {
               />
               <Button
                 label="Gallery"
-                variant="blue"
+                variant="secondary"
                 loading={scanning}
-                icon={<ImageIcon size={18} color={colors.onAccent} strokeWidth={2.5} />}
+                icon={<ImageIcon size={18} color={colors.primary} strokeWidth={2.2} />}
                 onPress={pickGallery}
               />
             </View>

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  ChevronRight,
   Crown,
   Eye,
+  Lock,
   LogOut,
   RefreshCw,
   Share2,
@@ -13,7 +15,9 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { BottomSheet, Button, Card, Chip, Input, Toast } from '../../src/components';
+import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
+import { Amount, BottomSheet, Button, Card, Chip, Input, Toast } from '../../src/components';
+import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import { FamilyMemberWithProfile, useFamily } from '../../src/family/FamilyProvider';
 import { buildInviteLink, normalizeInviteCode, validateInviteCode } from '../../src/family/invite';
 import { FamilyMoneySection } from '../../src/money/FamilyMoneySection';
@@ -53,12 +57,36 @@ export default function FamilyTabScreen() {
   const [relation, setRelation] = useState('');
   const [busy, setBusy] = useState(false);
   const [selectedMember, setSelectedMember] = useState<FamilyMemberWithProfile | null>(null);
+  const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
   const [leaveSheetOpen, setLeaveSheetOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
   );
 
+  const { expenses, categories } = useExpenses();
   const isPrimaryHead = myRole === 'primary_head';
+  const isHead = myRole === 'primary_head' || myRole === 'co_head';
+  const currentMonthKey = getIstMonthKey();
+  const monthLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        month: 'long',
+      }).format(new Date()),
+    []
+  );
+  const monthSpendPaise = useMemo(
+    () =>
+      computeBudgetDashboard({
+        transactions: expenses,
+        budgets: [],
+        categories,
+        monthKey: currentMonthKey,
+        scope: isHead ? 'family' : 'personal',
+        currentUserId: user?.id ?? null,
+      }).totalNetSpendPaise,
+    [expenses, categories, currentMonthKey, isHead, user?.id]
+  );
 
   const handleCreate = async () => {
     if (!familyName.trim()) {
@@ -277,101 +305,46 @@ export default function FamilyTabScreen() {
         ) : (
           <>
             <Card tone="wallet">
-              <View style={styles.familyHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.familyName, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
-                    {family.name}
-                  </Text>
-                  <Text style={[styles.metaText, { color: 'rgba(255,255,255,0.8)', fontFamily: fonts.medium }]}>
-                    {ROLE_LABELS[myRole ?? 'member']} · {members.length} member{members.length === 1 ? '' : 's'}
-                  </Text>
+              <View style={{ gap: spacing.md }}>
+                <View style={styles.familyHeader}>
+                  <View style={[styles.walletIconBox, { backgroundColor: 'rgba(255,255,255,0.16)' }]}>
+                    <Users size={20} color="#FFFFFF" strokeWidth={2} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.familyName, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
+                      {family.name}
+                    </Text>
+                    <Text style={[styles.metaText, { color: 'rgba(255,255,255,0.78)', fontFamily: fonts.medium }]}>
+                      {members.length} member{members.length === 1 ? '' : 's'}
+                    </Text>
+                  </View>
                 </View>
-                <View style={styles.avatarRow}>
-                  {members.slice(0, 4).map((m, idx) => (
-                    <View
-                      key={m.id}
-                      style={[
-                        styles.avatarPill,
-                        {
-                          backgroundColor: colors.walletCardAlt,
-                          marginLeft: idx === 0 ? 0 : -8,
-                          borderColor: colors.walletCard,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.avatarText, { color: '#103E3C', fontFamily: fonts.bold }]}>
-                        {(m.profile_name || 'M').slice(0, 1).toUpperCase()}
-                      </Text>
-                    </View>
-                  ))}
+                <View>
+                  <Text style={[styles.metaText, { color: 'rgba(255,255,255,0.75)', fontFamily: fonts.regular }]}>
+                    {monthLabel} spend
+                  </Text>
+                  <Amount value={monthSpendPaise / 100} size="hero" onAccentBackground />
                 </View>
               </View>
             </Card>
 
             {isPrimaryHead ? (
-              <Card tone="surface">
-                <View style={{ gap: spacing.md }}>
-                  <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                    Invite &amp; visibility
+              <Card tone="surface" padded={false}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setInviteSheetOpen(true)}
+                  style={[styles.actionRowItem, { paddingHorizontal: spacing.lg, paddingVertical: 14 }]}
+                >
+                  <View style={[styles.memberAvatar, { backgroundColor: colors.softPrimary }]}>
+                    <UserPlus size={18} color={colors.primary} strokeWidth={2} />
+                  </View>
+                  <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold, flex: 1 }]}>
+                    Invite member
                   </Text>
-                  <View style={styles.inviteBox}>
-                    <Text style={[styles.inviteCode, { color: colors.text, fontFamily: fonts.bold }]}>
-                      {invite?.code ?? '--------'}
-                    </Text>
-                    <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.regular }]}>
-                      {invite
-                        ? `Expires ${new Date(invite.expires_at).toLocaleDateString('en-IN')}`
-                        : 'No active code'}
-                    </Text>
-                  </View>
-                  <View style={styles.rowGap}>
-                    <Button
-                      label="Share link"
-                      variant="blue"
-                      icon={<Share2 size={18} color={colors.onAccent} strokeWidth={2.5} />}
-                      onPress={() => void handleShareInvite()}
-                    />
-                    <Button
-                      label="Reset code"
-                      variant="surface"
-                      loading={busy}
-                      icon={<RefreshCw size={18} color={colors.text} strokeWidth={2.5} />}
-                      onPress={handleResetInvite}
-                    />
-                  </View>
-
-                  <Button
-                    label={
-                      family.visibility === 'everyone_sees_all'
-                        ? 'Visibility: Everyone sees all'
-                        : 'Visibility: Private by default'
-                    }
-                    variant={family.visibility === 'everyone_sees_all' ? 'green' : 'secondary'}
-                    fullWidth
-                    loading={busy}
-                    icon={
-                      <Eye
-                        size={18}
-                        color={
-                          family.visibility === 'everyone_sees_all' ? colors.onAccent : colors.text
-                        }
-                        strokeWidth={2.5}
-                      />
-                    }
-                    onPress={handleToggleVisibility}
-                  />
-                </View>
+                  <ChevronRight size={18} color={colors.textMuted} strokeWidth={2} />
+                </Pressable>
               </Card>
-            ) : (
-              <Card tone="surface">
-                <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                  Visibility:{' '}
-                  {family.visibility === 'everyone_sees_all'
-                    ? 'Everyone sees all'
-                    : 'Private by default (heads see non-private entries)'}
-                </Text>
-              </Card>
-            )}
+            ) : null}
 
             <View style={{ gap: spacing.sm }}>
               <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
@@ -499,6 +472,64 @@ export default function FamilyTabScreen() {
       </BottomSheet>
 
       <BottomSheet
+        visible={inviteSheetOpen}
+        title="Invite member"
+        onClose={() => setInviteSheetOpen(false)}
+      >
+        <View style={{ gap: spacing.md }}>
+          <Card tone="surface">
+            <View style={{ gap: 4 }}>
+              <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                One-time family invite code
+              </Text>
+              <Text style={[styles.inviteCode, { color: colors.text, fontFamily: fonts.bold }]}>
+                {invite?.code ?? '--------'}
+              </Text>
+              <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.regular }]}>
+                {invite
+                  ? `Expires ${new Date(invite.expires_at).toLocaleDateString('en-IN')}`
+                  : 'No active code'}
+              </Text>
+            </View>
+          </Card>
+
+          <Button
+            label="Share invite"
+            variant="primary"
+            fullWidth
+            icon={<Share2 size={18} color="#FFFFFF" strokeWidth={2.2} />}
+            onPress={() => void handleShareInvite()}
+          />
+          <Button
+            label="Reset code"
+            variant="surface"
+            fullWidth
+            loading={busy}
+            icon={<RefreshCw size={18} color={colors.text} strokeWidth={2} />}
+            onPress={handleResetInvite}
+          />
+          <Button
+            label={
+              family?.visibility === 'everyone_sees_all'
+                ? 'Visibility: Everyone sees all'
+                : 'Visibility: Private by default'
+            }
+            variant="secondary"
+            fullWidth
+            loading={busy}
+            icon={<Eye size={18} color={colors.primary} strokeWidth={2} />}
+            onPress={handleToggleVisibility}
+          />
+          <View style={styles.privacyNoteRow}>
+            <Lock size={14} color={colors.textMuted} strokeWidth={2} />
+            <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.regular }]}>
+              Private entries stay private.
+            </Text>
+          </View>
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
         visible={leaveSheetOpen}
         title="Leave family?"
         onClose={() => setLeaveSheetOpen(false)}
@@ -538,6 +569,24 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   memberRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   memberName: { fontSize: 16 },
+  walletIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionRowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  privacyNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
   avatarRow: { flexDirection: 'row', alignItems: 'center' },
   avatarPill: {
     width: 30,

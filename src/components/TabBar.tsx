@@ -62,8 +62,6 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
           styles.tabItem,
           {
             minHeight: touchTarget.minSize,
-            backgroundColor: focused ? colors.walletCardAlt : 'transparent',
-            borderRadius: radii.md,
           },
         ]}
       >
@@ -110,15 +108,15 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
               {
                 minWidth: touchTarget.minSize,
                 minHeight: touchTarget.minSize,
-                backgroundColor: colors.yellow,
-                borderRadius: radii.lg,
+                backgroundColor: colors.primary,
+                borderRadius: radii.md,
                 shadowColor: colors.shadow,
                 opacity: pressed ? 0.88 : 1,
                 transform: pressed ? [{ scale: 0.96 }] : [{ scale: 1 }],
               },
             ]}
           >
-            <Plus size={24} color="#171717" strokeWidth={2.5} />
+            <Plus size={24} color="#FFFFFF" strokeWidth={2.5} />
           </Pressable>
         </View>
 

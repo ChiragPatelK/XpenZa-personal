@@ -1,13 +1,13 @@
 export type ThemeMode = 'light' | 'dark';
 
 export const PALETTE = {
-  // Light
-  bgLight: '#F5F5F7',
+  // Light (Apple Wallet / XpenZa-UX reference)
+  bgLight: '#F2F2F7',
   surfaceLight: '#FFFFFF',
-  surfaceAltLight: '#ECECEF',
+  surfaceAltLight: '#E5E5EA',
   textLight: '#171717',
-  mutedLight: '#68686D',
-  dividerLight: '#E5E5E7',
+  mutedLight: '#6E6E73',
+  dividerLight: '#E5E5EA',
 
   // Dark
   bgDark: '#000000',
@@ -17,16 +17,18 @@ export const PALETTE = {
   mutedDark: '#A1A1A6',
   dividerDark: '#38383A',
 
-  // Brand & Semantic
-  brandTeal: '#0F5E5C',
-  brandTealDarkMode: '#62C8BD',
-  walletTeal: '#103E3C',
+  // Brand & Semantic (Reference Blue + Deep Teal)
+  actionBlueLight: '#007AFF',
+  actionBlueDark: '#0A84FF',
+  softBlueLight: '#E5F1FF',
+  softBlueDark: '#142942',
+  walletTeal: '#0F4C4C',
   walletMint: '#DCEDEA',
   walletMintDark: '#163230',
   amber: '#F2B137',
-  positiveLight: '#18794E',
+  positiveLight: '#1E8E3E',
   positiveDark: '#30D158',
-  negativeLight: '#B33A26',
+  negativeLight: '#C93B2B',
   negativeDark: '#FF453A',
   white: '#FFFFFF',
   ink: '#171717',
@@ -43,6 +45,7 @@ export interface ThemeColors {
   shadow: string;
   onAccent: string;
   primary: string;
+  softPrimary: string;
   walletCard: string;
   walletCardAlt: string;
   walletCardText: string;
@@ -63,13 +66,14 @@ export const LIGHT_COLORS: ThemeColors = {
   border: PALETTE.dividerLight,
   shadow: '#000000',
   onAccent: PALETTE.white,
-  primary: PALETTE.brandTeal,
+  primary: PALETTE.actionBlueLight,
+  softPrimary: PALETTE.softBlueLight,
   walletCard: PALETTE.walletTeal,
   walletCardAlt: PALETTE.walletMint,
   walletCardText: PALETTE.white,
   yellow: PALETTE.amber,
-  blue: PALETTE.brandTeal,
-  pink: PALETTE.walletMint,
+  blue: PALETTE.actionBlueLight,
+  pink: '#F3E8FD',
   green: PALETTE.positiveLight,
   red: PALETTE.negativeLight,
 };
@@ -83,14 +87,15 @@ export const DARK_COLORS: ThemeColors = {
   textMuted: PALETTE.mutedDark,
   border: PALETTE.dividerDark,
   shadow: '#000000',
-  onAccent: PALETTE.ink,
-  primary: PALETTE.brandTealDarkMode,
+  onAccent: PALETTE.white,
+  primary: PALETTE.actionBlueDark,
+  softPrimary: PALETTE.softBlueDark,
   walletCard: PALETTE.walletTeal,
   walletCardAlt: PALETTE.walletMintDark,
   walletCardText: PALETTE.textDark,
   yellow: PALETTE.amber,
-  blue: PALETTE.brandTealDarkMode,
-  pink: PALETTE.walletMintDark,
+  blue: PALETTE.actionBlueDark,
+  pink: '#2A1F36',
   green: PALETTE.positiveDark,
   red: PALETTE.negativeDark,
 };
@@ -105,7 +110,7 @@ export const RADII = {
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 22,
+  xl: 20,
 } as const;
 
 export const SHADOWS = {
@@ -119,13 +124,13 @@ export const SPACING = {
   xs: 4,
   sm: 8,
   md: 12,
-  lg: 20,
+  lg: 16,
   xl: 24,
   xxl: 32,
 } as const;
 
 export const TOUCH_TARGET = {
-  minSize: 48,
+  minSize: 44,
 } as const;
 
 export const FONTS = {
@@ -138,9 +143,9 @@ export const FONTS = {
 } as const;
 
 export const TYPE_SCALE = {
-  heroAmount: { fontSize: 36, lineHeight: 42 },
+  heroAmount: { fontSize: 34, lineHeight: 40 },
   title: { fontSize: 28, lineHeight: 34 },
-  heading: { fontSize: 19, lineHeight: 25 },
+  heading: { fontSize: 18, lineHeight: 24 },
   body: { fontSize: 16, lineHeight: 22 },
   caption: { fontSize: 13, lineHeight: 18 },
 } as const;

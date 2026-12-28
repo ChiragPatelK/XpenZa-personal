@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AlertTriangle, Bell, ChevronLeft, ChevronRight, PiggyBank, Plus, Trash2 } from 'lucide-react-native';
+import { AlertTriangle, Bell, ChevronLeft, ChevronRight, Lock, PiggyBank, Trash2, Users } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
 import {
@@ -18,6 +18,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  CategoryIconBadge,
   Chip,
   EmptyState,
   Input,
@@ -173,32 +174,48 @@ export default function BudgetTabScreen() {
         <View style={styles.headerRow}>
           <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>Budget</Text>
           {canManage ? (
-            <Button
-              label="Set budget"
-              variant="primary"
+            <Pressable
               testID="open-set-budget-button"
-              icon={<Plus size={18} color={colors.onAccent} strokeWidth={2.5} />}
+              accessibilityRole="button"
+              accessibilityLabel="Set budget"
               onPress={openCreateSheet}
-            />
+              style={[
+                styles.setBudgetPill,
+                { backgroundColor: colors.softPrimary },
+              ]}
+            >
+              <Text style={[styles.setBudgetText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                Set budget
+              </Text>
+            </Pressable>
           ) : null}
         </View>
 
-        <View style={styles.monthNav}>
-          <Button
-            label=""
-            variant="surface"
-            icon={<ChevronLeft size={20} color={colors.text} strokeWidth={2.5} />}
+        <View
+          style={[
+            styles.monthStrip,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous month"
             onPress={() => setSelectedMonth(shiftMonth(selectedMonth, -1))}
-          />
+            style={styles.monthArrow}
+          >
+            <ChevronLeft size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
           <Text style={[styles.monthTitle, { color: colors.text, fontFamily: fonts.bold }]}>
             {formatMonthTitle(selectedMonth)}
           </Text>
-          <Button
-            label=""
-            variant="surface"
-            icon={<ChevronRight size={20} color={colors.text} strokeWidth={2.5} />}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
             onPress={() => setSelectedMonth(shiftMonth(selectedMonth, 1))}
-          />
+            style={styles.monthArrow}
+          >
+            <ChevronRight size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
         </View>
 
         {canManage ? (
@@ -280,14 +297,6 @@ export default function BudgetTabScreen() {
           const currentMonth = getIstMonthKey();
           const isCurrent = selectedMonth === currentMonth;
           const isPast = selectedMonth < currentMonth;
-          const heroLabel =
-            summary.overspendPaise > 0
-              ? 'OVER BUDGET'
-              : isCurrent
-                ? `YOU CAN SPEND TODAY (${summary.daysLeftInMonth} DAYS LEFT)`
-                : isPast
-                  ? 'MONTH REMAINING BUDGET'
-                  : 'PLANNED BUDGET';
           const heroAmountPaise =
             summary.overspendPaise > 0
               ? summary.overspendPaise
@@ -297,38 +306,47 @@ export default function BudgetTabScreen() {
                   ? summary.safeToSpendPaise
                   : summary.totalBudgetPaise;
           return (
-            <Card tone={summary.overspendPaise > 0 ? 'red' : 'wallet'}>
+            <Card tone="wallet">
               <Text
                 style={[
                   styles.tag,
-                  { color: colors.walletCardText, fontFamily: fonts.bold },
+                  { color: 'rgba(255,255,255,0.8)', fontFamily: fonts.medium },
                 ]}
               >
-                {heroLabel}
+                {summary.overspendPaise > 0
+                  ? 'Over budget by'
+                  : isCurrent
+                    ? 'Safe to spend'
+                    : isPast
+                      ? 'Remaining budget'
+                      : 'Planned budget'}
               </Text>
               <Amount
                 value={heroAmountPaise / 100}
                 size="hero"
                 onAccentBackground
               />
-            <View style={styles.summaryMeta}>
-              <Text style={[styles.metaLine, { color: colors.walletCardText, fontFamily: fonts.medium }]}>
-                Safe to spend: ₹{(summary.safeToSpendPaise / 100).toLocaleString('en-IN')} · Total
-                budget: ₹{(summary.totalBudgetPaise / 100).toLocaleString('en-IN')}
-              </Text>
-              {summary.overspendPaise > 0 ? (
-                <Text style={[styles.metaLine, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
-                  Overspend: ₹{(summary.overspendPaise / 100).toLocaleString('en-IN')}
-                </Text>
-              ) : null}
-              {effectiveScope === 'family' && summary.privateTotalPaise > 0 ? (
-                <Text style={[styles.metaLine, { color: colors.walletCardText, fontFamily: fonts.medium }]}>
-                  Private entries (not in category jars): ₹
-                  {(summary.privateTotalPaise / 100).toLocaleString('en-IN')}
-                </Text>
-              ) : null}
-            </View>
-          </Card>
+              <View style={styles.walletDivider} />
+              <View style={styles.walletCols}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.walletColLabel, { fontFamily: fonts.regular }]}>
+                    Budgeted spending
+                  </Text>
+                  <Text style={[styles.walletColValue, { fontFamily: fonts.bold }]}>
+                    ₹{(summary.spentInBudgetedPaise / 100).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+                <View style={styles.walletVertDivider} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.walletColLabel, { fontFamily: fonts.regular }]}>
+                    Total budget
+                  </Text>
+                  <Text style={[styles.walletColValue, { fontFamily: fonts.bold }]}>
+                    ₹{(summary.totalBudgetPaise / 100).toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              </View>
+            </Card>
           );
         })() : (
           <EmptyState
@@ -375,10 +393,7 @@ export default function BudgetTabScreen() {
         </Card>
 
         {summary.jars.length > 0 ? (
-          <View style={{ gap: spacing.md }}>
-            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Category jars
-            </Text>
+          <View style={{ gap: spacing.sm }}>
             {summary.jars.map((jar) => {
               const fillPct = Math.min(100, Math.max(0, jar.percentUsed));
               const barColor =
@@ -405,75 +420,97 @@ export default function BudgetTabScreen() {
                     })
                   }
                 >
-                <Card tone="surface">
-                  <View style={{ gap: spacing.sm }}>
-                    <View style={styles.rowBetween}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.jarName, { color: colors.text, fontFamily: fonts.bold }]}>
-                          {jar.categoryName}
-                        </Text>
-                        <View style={styles.statusRow}>
-                          {jar.status !== 'on_track' ? (
-                            <AlertTriangle
-                              size={14}
-                              color={jar.status === 'over' ? colors.red : colors.text}
-                              strokeWidth={2.5}
-                            />
+                  <Card tone="surface">
+                    <View style={{ gap: spacing.sm }}>
+                      <View style={styles.rowBetween}>
+                        <CategoryIconBadge categoryName={jar.categoryName} size={36} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.jarName, { color: colors.text, fontFamily: fonts.bold }]}>
+                            {jar.categoryName}
+                          </Text>
+                          {jar.status === 'over' ? (
+                            <Text style={[styles.statusLabel, { color: colors.red, fontFamily: fonts.bold }]}>
+                              Over ₹{((jar.spentPaise - jar.allocatedPaise) / 100).toLocaleString('en-IN')}
+                            </Text>
+                          ) : jar.status === 'close' ? (
+                            <View style={styles.statusRow}>
+                              <AlertTriangle size={13} color={colors.yellow} strokeWidth={2.2} />
+                              <Text style={[styles.statusLabel, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                                {jar.statusLabel}
+                              </Text>
+                            </View>
                           ) : null}
-                          <Text
-                            style={[
-                              styles.statusLabel,
-                              {
-                                color: jar.status === 'over' ? colors.red : colors.textMuted,
-                                fontFamily: fonts.bold,
-                              },
-                            ]}
-                          >
-                            {jar.statusLabel}
+                          <Text style={[styles.subMuted, { color: colors.textMuted, fontFamily: fonts.regular }]}>
+                            Spent ₹{(jar.spentPaise / 100).toLocaleString('en-IN')} of ₹{(jar.allocatedPaise / 100).toLocaleString('en-IN')}
                           </Text>
                         </View>
+                        {canManage ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit ${jar.categoryName} budget`}
+                            onPress={() => openEditSheet(jar)}
+                            style={styles.editPill}
+                          >
+                            <Text style={[styles.editPillText, { color: colors.primary, fontFamily: fonts.medium }]}>
+                              Edit
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        <ChevronRight size={18} color={colors.textMuted} strokeWidth={2} />
                       </View>
-                      {canManage ? (
-                        <Button
-                          label="Edit"
-                          variant="secondary"
-                          onPress={() => openEditSheet(jar)}
-                        />
-                      ) : null}
-                    </View>
 
-                    <View
-                      style={[
-                        styles.jarTrack,
-                        { borderColor: colors.border, backgroundColor: colors.surfaceAlt },
-                      ]}
-                    >
                       <View
                         style={[
-                          styles.jarFill,
-                          { width: `${fillPct}%`, backgroundColor: barColor },
+                          styles.jarTrack,
+                          { backgroundColor: colors.surfaceAlt },
                         ]}
-                      />
+                      >
+                        <View
+                          style={[
+                            styles.jarFill,
+                            { width: `${fillPct}%`, backgroundColor: barColor },
+                          ]}
+                        />
+                      </View>
                     </View>
-
-                    <View style={styles.jarStats}>
-                      <Text style={[styles.subMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                        Spent: ₹{(jar.spentPaise / 100).toLocaleString('en-IN')}
-                      </Text>
-                      <Text style={[styles.subMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                        Allocated: ₹{(jar.allocatedPaise / 100).toLocaleString('en-IN')}
-                      </Text>
-                      <Text style={[styles.subMuted, { color: colors.text, fontFamily: fonts.bold }]}>
-                        Left: ₹{(Math.max(0, jar.leftPaise) / 100).toLocaleString('en-IN')}
-                      </Text>
-                    </View>
-                  </View>
-                </Card>
+                  </Card>
                 </Pressable>
               );
             })}
           </View>
         ) : null}
+
+        {effectiveScope === 'family' && summary.privateTotalPaise > 0 ? (
+          <View style={[styles.infoPill, { backgroundColor: colors.pink }]}>
+            <Lock size={16} color={colors.text} strokeWidth={2} />
+            <Text style={[styles.infoPillText, { color: colors.text, fontFamily: fonts.medium }]}>
+              Private entries of ₹{(summary.privateTotalPaise / 100).toLocaleString('en-IN')} are not in jars.
+            </Text>
+          </View>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({
+              pathname: '/(tabs)/activity',
+              params: { monthKey: selectedMonth },
+            })
+          }
+          style={[
+            styles.familySpendRow,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={[styles.iconSquare, { backgroundColor: '#FEF3E2' }]}>
+            <Users size={18} color="#E37400" strokeWidth={2} />
+          </View>
+          <Text style={[styles.familySpendLabel, { color: colors.text, fontFamily: fonts.bold }]}>
+            Family spend
+          </Text>
+          <Amount value={summary.totalNetSpendPaise / 100} size="md" />
+          <ChevronRight size={18} color={colors.textMuted} strokeWidth={2} />
+        </Pressable>
 
         {user ? (
           <BillRemindersSection
@@ -566,23 +603,57 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   title: { fontSize: 28 },
-  monthNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  setBudgetPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
+  setBudgetText: { fontSize: 14 },
+  monthStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  monthArrow: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   monthTitle: { fontSize: 16 },
   chipRow: { flexDirection: 'row', gap: 10 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   alertLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   alertMsg: { flex: 1, fontSize: 14 },
-  tag: { fontSize: 12, letterSpacing: 0.8, marginBottom: 4 },
-  summaryMeta: { marginTop: 8, gap: 2 },
-  metaLine: { fontSize: 13 },
+  tag: { fontSize: 13, marginBottom: 2 },
+  walletDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.2)', marginVertical: 12 },
+  walletCols: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  walletVertDivider: { width: 1, height: 32, backgroundColor: 'rgba(255,255,255,0.2)' },
+  walletColLabel: { fontSize: 12, color: 'rgba(255,255,255,0.75)' },
+  walletColValue: { fontSize: 17, color: '#FFFFFF', marginTop: 2, fontVariant: ['tabular-nums'] },
   subMuted: { fontSize: 13 },
   compText: { fontSize: 16 },
-  sectionTitle: { fontSize: 18 },
   jarName: { fontSize: 16 },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   statusLabel: { fontSize: 13 },
-  jarTrack: { height: 18, borderWidth: 2, borderRadius: 4, overflow: 'hidden' },
-  jarFill: { height: '100%' },
-  jarStats: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
+  editPill: { paddingHorizontal: 8, paddingVertical: 4 },
+  editPillText: { fontSize: 14 },
+  jarTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  jarFill: { height: '100%', borderRadius: 3 },
+  infoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+  },
+  infoPillText: { flex: 1, fontSize: 13 },
+  familySpendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  iconSquare: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  familySpendLabel: { flex: 1, fontSize: 15 },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

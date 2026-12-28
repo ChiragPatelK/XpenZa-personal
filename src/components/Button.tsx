@@ -39,8 +39,8 @@ export function Button({
   const { colors, borders, radii, fonts, touchTarget } = theme;
 
   const bgMap: Record<ButtonVariant, string> = {
-    primary: colors.yellow,
-    secondary: colors.surfaceAlt,
+    primary: colors.primary,
+    secondary: colors.softPrimary,
     blue: colors.blue,
     pink: colors.pink,
     green: colors.green,
@@ -48,8 +48,13 @@ export function Button({
     surface: colors.surface,
   };
 
-  const isColored = variant !== 'secondary' && variant !== 'surface';
-  const textColor = variant === 'primary' ? '#171717' : isColored ? colors.onAccent : colors.text;
+  const isColored = variant !== 'surface';
+  const textColor =
+    variant === 'secondary'
+      ? colors.primary
+      : isColored
+        ? colors.onAccent
+        : colors.text;
   const isDisabled = disabled || loading;
 
   return (

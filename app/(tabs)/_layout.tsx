@@ -91,7 +91,7 @@ export default function TabsLayout() {
           <TabBar
             activeTab={activeTab}
             onSelectTab={handleSelectTab}
-            onPressAdd={() => setSheetOpen(true)}
+            onPressAdd={() => router.push('/expense/add')}
           />
         )}
       >

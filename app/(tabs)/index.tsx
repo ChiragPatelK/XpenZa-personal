@@ -6,7 +6,7 @@ import { Lock, Settings, Wallet } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
 import { compareMonthsPaise, computeBudgetDashboard, getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
-import { Amount, Button, Card, EmptyState, Toast, WalletStack, WalletStackCard } from '../../src/components';
+import { Amount, Button, Card, CategoryIconBadge, EmptyState, Toast, WalletStack, WalletStackCard } from '../../src/components';
 import { formatInr } from '../../src/components/Amount';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
@@ -405,15 +405,17 @@ export default function HomeScreen() {
                         ]}
                       >
                         <View style={styles.rowBetween}>
-                          <View style={{ flex: 1 }}>
-                            <View style={styles.titleRow}>
-                              <Text style={[styles.itemTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                                {masked ? 'Private expense' : (!masked && item.note ? item.note : (item.category_name ?? 'Uncategorised'))}
-                              </Text>
-                              {item.is_private ? (
-                                <Lock size={14} color={colors.textMuted} strokeWidth={2} />
-                              ) : null}
+                          {!masked ? (
+                            <CategoryIconBadge categoryName={item.category_name ?? 'Other'} size={34} />
+                          ) : (
+                            <View style={[styles.privateIconBox, { backgroundColor: colors.pink }]}>
+                              <Lock size={16} color={colors.text} strokeWidth={2} />
                             </View>
+                          )}
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.itemTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                              {masked ? 'Private expense' : (!masked && item.note ? item.note : (item.category_name ?? 'Uncategorised'))}
+                            </Text>
                             <Text style={[styles.itemSub, { color: colors.textMuted, fontFamily: fonts.regular }]}>
                               {masked ? item.owner_name : `${item.category_name ?? 'Other'} · ${item.owner_name}`} · {formatIstDateTime(item.occurred_at)}
                             </Text>
@@ -467,5 +469,6 @@ const styles = StyleSheet.create({
   dailyCol: { flex: 1, gap: 4 },
   dailyDivider: { width: 1, height: 42 },
   actionLinkText: { fontSize: 15 },
+  privateIconBox: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   txRow: {},
 });

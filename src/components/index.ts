@@ -3,6 +3,7 @@ export * from './AskAISheet';
 export * from './BottomSheet';
 export * from './Button';
 export * from './Card';
+export * from './CategoryIconBadge';
 export * from './Chip';
 export * from './DateTimePickerField';
 export * from './EmptyState';
