@@ -26,9 +26,9 @@ export default function HomeScreen() {
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
   const { family, myRole } = useFamily();
-  const { expenses, categories, loading, refreshExpenses, approveFlagged, rejectFlagged } =
+  const { expenses, categories, loading, offlineCounts, syncOfflineNow, refreshExpenses, approveFlagged, rejectFlagged } =
     useExpenses();
-  const { budgets, notifications } = useBudgets();
+  const { currentMonthBudgets, budgetAlertCount } = useBudgets();
 
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
@@ -57,7 +57,7 @@ export default function HomeScreen() {
       todayPaise: calculateTotalsPaise(todayItems).netExpensePaise,
       budgetSummary: computeBudgetDashboard({
         transactions: expenses,
-        budgets,
+        budgets: currentMonthBudgets,
         categories,
         monthKey: monthPrefix,
         scope: isHead ? 'family' : 'personal',
@@ -66,7 +66,7 @@ export default function HomeScreen() {
       flaggedOwn: flagged,
       dayGroups: groupByIstDay(expenses),
     };
-  }, [expenses, budgets, categories, todayKey, monthPrefix, user, isHead]);
+  }, [expenses, currentMonthBudgets, categories, todayKey, monthPrefix, user, isHead]);
 
   const handleApprove = async (id: string) => {
     const res = await approveFlagged(id);
@@ -162,9 +162,9 @@ export default function HomeScreen() {
             </Text>
             <Amount value={budgetSummary.totalNetSpendPaise / 100} size="md" onAccentBackground />
           </View>
-          {notifications.length > 0 ? (
+          {budgetAlertCount > 0 ? (
             <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-              {notifications.length} budget alert{notifications.length > 1 ? 's' : ''} in Budget tab
+              {budgetAlertCount} budget alert{budgetAlertCount > 1 ? 's' : ''} in Budget tab
             </Text>
           ) : !budgetSummary.hasBudgets ? (
             <Text style={[styles.hint, { color: colors.onAccent, fontFamily: fonts.regular }]}>
@@ -172,6 +172,28 @@ export default function HomeScreen() {
             </Text>
           ) : null}
         </Card>
+
+        {offlineCounts.pending + offlineCounts.failed > 0 ? (
+          <Card tone={offlineCounts.failed > 0 ? 'red' : 'blue'}>
+            <View style={styles.monthRow}>
+              <Text style={[styles.monthLabel, { color: colors.onAccent, fontFamily: fonts.bold, flex: 1 }]}>
+                Offline queue: {offlineCounts.pending} pending
+                {offlineCounts.failed > 0 ? `, ${offlineCounts.failed} failed` : ''}
+              </Text>
+              <Button
+                label="Sync now"
+                variant="surface"
+                onPress={async () => {
+                  const res = await syncOfflineNow();
+                  setToast({
+                    message: `Synced ${res.synced}, remaining ${res.remaining}`,
+                    tone: res.failed > 0 ? 'red' : 'green',
+                  });
+                }}
+              />
+            </View>
+          </Card>
+        ) : null}
 
         {upcomingBills.length > 0 ? (
           <Card tone="surface">

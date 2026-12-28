@@ -138,11 +138,13 @@ export async function respondToLoan(
 
 export async function recordLoanRepayment(
   loanId: string,
-  amount: number
+  amount: number,
+  clientId?: string
 ): Promise<{ error: string | null }> {
   const { error } = await supabase.rpc('record_loan_repayment', {
     p_loan_id: loanId,
     p_amount: amount,
+    p_client_id: clientId ?? generateClientUuid(),
   });
   return { error: error ? error.message : null };
 }

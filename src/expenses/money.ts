@@ -1,5 +1,7 @@
 // Integer-paise money helpers to avoid floating-point rounding errors.
 
+export const MAX_AMOUNT_PAISE = 9_999_999_999; // ₹9,99,99,999.99
+
 export function parseAmountToPaise(raw: string): number | null {
   const cleaned = raw.trim().replace(/,/g, '').replace(/^₹\s*/, '');
   if (!cleaned) return null;
@@ -11,8 +13,25 @@ export function parseAmountToPaise(raw: string): number | null {
   if (!Number.isSafeInteger(rupees) || !Number.isSafeInteger(paise)) return null;
 
   const totalPaise = rupees * 100 + paise;
-  if (totalPaise <= 0) return null;
+  if (totalPaise <= 0 || totalPaise > MAX_AMOUNT_PAISE) return null;
   return totalPaise;
+}
+
+export function formatInrPaise(
+  paise: number,
+  options?: { sign?: 'auto' | 'none'; type?: 'expense' | 'income' | 'refund' | 'transfer' }
+): string {
+  const absRupees = Math.abs(Math.trunc(paise)) / 100;
+  const formatted = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: absRupees % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(absRupees);
+
+  if (options?.sign === 'auto' && options.type) {
+    if (options.type === 'expense') return `-₹${formatted}`;
+    if (options.type === 'income' || options.type === 'refund') return `+₹${formatted}`;
+  }
+  return `₹${formatted}`;
 }
 
 export function paiseToAmountString(paise: number): string {

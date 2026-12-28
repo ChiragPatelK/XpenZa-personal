@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { GitMerge, ListOrdered, Lock, Plus } from 'lucide-react-native';
@@ -32,7 +32,7 @@ export default function ActivityTabScreen() {
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
-  const { expenses, categories, loading, refreshExpenses, mergeTransactions, createCustomCategory } =
+  const { expenses, categories, loading, loadError, refreshExpenses, mergeTransactions, createCustomCategory } =
     useExpenses();
 
   const [query, setQuery] = useState('');
@@ -130,19 +130,9 @@ export default function ActivityTabScreen() {
     }
   };
 
-  return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={() => void refreshExpenses()} />
-        }
-        contentContainerStyle={[
-          styles.scroll,
-          { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-        ]}
-      >
-        <View style={styles.headerRow}>
+  const listHeader = (
+    <View style={{ gap: spacing.md }}>
+      <View style={styles.headerRow}>
           <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
             Activity
           </Text>
@@ -164,6 +154,17 @@ export default function ActivityTabScreen() {
             />
           </View>
         </View>
+
+        {loadError ? (
+          <Card tone="red">
+            <View style={styles.rowBetween}>
+              <Text style={[styles.mergeText, { color: colors.onAccent, fontFamily: fonts.medium, flex: 1 }]}>
+                {loadError}
+              </Text>
+              <Button label="Retry" variant="surface" onPress={() => void refreshExpenses()} />
+            </View>
+          </Card>
+        ) : null}
 
         {toast ? (
           <Toast
@@ -311,93 +312,121 @@ export default function ActivityTabScreen() {
               />
             </View>
           )
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
-            title="No matching entries"
-            description="Try clearing your search or filters, or tap + to add an expense."
-            actionLabel="Add expense"
-            onAction={() => router.push('/expense/add')}
-          />
-        ) : (
-          filtered.map((item) => {
-            const masked = isMaskedPrivateEntry(item, user?.id ?? null);
-            const isSelected = selectedIds.includes(item.id);
-            return (
-              <Pressable
-                key={item.id}
-                onPress={() => {
-                  if (mergeMode) {
-                    toggleMergeSelect(item.id, item.user_id);
-                  } else {
-                    router.push({ pathname: '/expense/[id]', params: { id: item.id } });
-                  }
-                }}
-              >
-                <Card tone={isSelected ? 'yellow' : 'surface'}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.titleRow}>
-                        <Text
-                          style={[
-                            styles.catText,
-                            {
-                              color: isSelected ? colors.onAccent : colors.text,
-                              fontFamily: fonts.bold,
-                            },
-                          ]}
-                        >
-                          {masked ? 'Private expense' : (item.category_name ?? 'Uncategorised')}
-                        </Text>
-                        {item.is_private ? (
-                          <Lock
-                            size={14}
-                            color={isSelected ? colors.onAccent : colors.textMuted}
-                            strokeWidth={2.5}
-                          />
-                        ) : null}
-                      </View>
+        ) : null}
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      <FlatList
+        data={showSpendMap ? [] : filtered}
+        keyExtractor={(item) => item.id}
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={15}
+        maxToRenderPerBatch={15}
+        windowSize={7}
+        removeClippedSubviews
+        refreshControl={
+          <RefreshControl refreshing={loading} onRefresh={() => void refreshExpenses()} />
+        }
+        contentContainerStyle={[
+          styles.scroll,
+          { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+        ]}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={
+          showSpendMap ? undefined : (
+            <EmptyState
+              icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
+              title="No matching entries"
+              description="Try clearing your search or filters, or tap + to add an expense."
+              actionLabel="Add expense"
+              onAction={() => router.push('/expense/add')}
+            />
+          )
+        }
+        renderItem={({ item }) => {
+          const masked = isMaskedPrivateEntry(item, user?.id ?? null);
+          const isSelected = selectedIds.includes(item.id);
+          return (
+            <Pressable
+              onPress={() => {
+                if (mergeMode) {
+                  toggleMergeSelect(item.id, item.user_id);
+                } else {
+                  router.push({ pathname: '/expense/[id]', params: { id: item.id } });
+                }
+              }}
+            >
+              <Card tone={isSelected ? 'yellow' : 'surface'}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.titleRow}>
                       <Text
                         style={[
-                          styles.subText,
+                          styles.catText,
                           {
-                            color: isSelected ? colors.onAccent : colors.textMuted,
-                            fontFamily: fonts.regular,
+                            color: isSelected ? colors.onAccent : colors.text,
+                            fontFamily: fonts.bold,
                           },
                         ]}
                       >
-                        {item.owner_name} · {formatIstDateTime(item.occurred_at)}
-                        {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
+                        {masked ? 'Private expense' : (item.category_name ?? 'Uncategorised')}
                       </Text>
-                      {!masked && item.note ? (
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.noteText,
-                            {
-                              color: isSelected ? colors.onAccent : colors.textMuted,
-                              fontFamily: fonts.medium,
-                            },
-                          ]}
-                        >
-                          {item.note}
-                        </Text>
+                      {item.is_private ? (
+                        <Lock
+                          size={14}
+                          color={isSelected ? colors.onAccent : colors.textMuted}
+                          strokeWidth={2.5}
+                        />
                       ) : null}
                     </View>
-                    <Amount
-                      value={item.amount}
-                      size="md"
-                      polarity={item.type === 'income' ? 'income' : 'expense'}
-                      showSign
-                      onAccentBackground={isSelected}
-                    />
+                    <Text
+                      style={[
+                        styles.subText,
+                        {
+                          color: isSelected ? colors.onAccent : colors.textMuted,
+                          fontFamily: fonts.regular,
+                        },
+                      ]}
+                    >
+                      {item.owner_name} · {formatIstDateTime(item.occurred_at)}
+                      {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
+                    </Text>
+                    {!masked && item.note ? (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.noteText,
+                          {
+                            color: isSelected ? colors.onAccent : colors.textMuted,
+                            fontFamily: fonts.medium,
+                          },
+                        ]}
+                      >
+                        {item.note}
+                      </Text>
+                    ) : null}
                   </View>
-                </Card>
-              </Pressable>
-            );
-          })
-        )}
-      </ScrollView>
+                  <Amount
+                    value={item.amount}
+                    size="md"
+                    polarity={
+                      item.type === 'income' || item.type === 'refund'
+                        ? 'income'
+                        : item.type === 'transfer'
+                          ? 'neutral'
+                          : 'expense'
+                    }
+                    showSign={item.type !== 'transfer'}
+                    onAccentBackground={isSelected}
+                  />
+                </View>
+              </Card>
+            </Pressable>
+          );
+        }}
+      />
 
       <BottomSheet
         visible={catSheetOpen}

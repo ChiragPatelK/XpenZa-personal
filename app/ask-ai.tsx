@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -14,6 +14,7 @@ import {
 } from '../src/insights/insights';
 import { supabase } from '../src/lib/supabase';
 import { useTheme } from '../src/theme/ThemeProvider';
+import type { BillReminder } from '../src/types/database';
 
 interface ChatMessage {
   id: string;
@@ -40,7 +41,25 @@ export default function AskAiScreen() {
   const [asking, setAsking] = useState(false);
   const [summaryText, setSummaryText] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
+  const [reminders, setReminders] = useState<BillReminder[]>([]);
   const msgSeqRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) return;
+    supabase
+      .from('bill_reminders')
+      .select('*')
+      .eq('user_id', user.id)
+      .then(({ data }) => {
+        if (active && Array.isArray(data)) {
+          setReminders(data as BillReminder[]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   const monthKey = getIstMonthKey();
   const insights = useMemo(() => {
@@ -48,11 +67,11 @@ export default function AskAiScreen() {
     const hikes = detectPriceHikes(expenses, user?.id ?? null);
     const forecast = computeMonthForecast({
       transactions: expenses,
-      reminders: [],
+      reminders,
       monthKey,
     });
     return { unusual, hikes, forecast };
-  }, [expenses, user?.id, monthKey]);
+  }, [expenses, reminders, user?.id, monthKey]);
 
   const handleAsk = async (qOverride?: string) => {
     const q = (qOverride ?? question).trim();

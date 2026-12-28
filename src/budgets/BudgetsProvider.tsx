@@ -9,7 +9,9 @@ import { getIstMonthKey } from './calculations';
 
 interface BudgetsContextValue {
   budgets: Budget[];
+  currentMonthBudgets: Budget[];
   notifications: NotificationRecord[];
+  budgetAlertCount: number;
   selectedMonth: string;
   setSelectedMonth: (month: string) => void;
   loading: boolean;
@@ -30,18 +32,22 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const { family } = useFamily();
 
-  const [selectedMonth, setSelectedMonth] = useState(() => getIstMonthKey());
-  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const currentMonthKey = getIstMonthKey();
+  const [selectedMonth, setSelectedMonth] = useState(() => currentMonthKey);
+  const [budgetsByKey, setBudgetsByKey] = useState<Record<string, Budget[]>>({});
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   const refreshBudgets = useCallback(async () => {
     if (!user) {
-      setBudgets([]);
+      setBudgetsByKey({});
       setNotifications([]);
       setLoading(false);
       return;
     }
+
+    const activeMonth = getIstMonthKey();
+    const monthsToFetch = activeMonth === selectedMonth ? [activeMonth] : [activeMonth, selectedMonth];
 
     setLoading(true);
     try {
@@ -51,7 +57,7 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
               .from('budgets')
               .select('*')
               .eq('family_id', family.id)
-              .eq('month', selectedMonth)
+              .in('month', monthsToFetch)
           : Promise.resolve({ data: [] as Budget[] }),
         supabase
           .from('notifications')
@@ -62,7 +68,16 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
           .limit(20),
       ]);
 
-      setBudgets((bData as Budget[] | null) ?? []);
+      if (family) {
+        const fetched = (bData as Budget[] | null) ?? [];
+        setBudgetsByKey((prev) => {
+          const next = { ...prev };
+          for (const m of monthsToFetch) {
+            next[`${family.id}:${m}`] = fetched.filter((b) => b.month === m);
+          }
+          return next;
+        });
+      }
       setNotifications((nData as NotificationRecord[] | null) ?? []);
     } finally {
       setLoading(false);
@@ -141,10 +156,30 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
       .eq('id', id);
   }, []);
 
+  const budgets = useMemo(
+    () => (family ? (budgetsByKey[`${family.id}:${selectedMonth}`] ?? []) : []),
+    [family, budgetsByKey, selectedMonth]
+  );
+
+  const currentMonthBudgets = useMemo(
+    () => (family ? (budgetsByKey[`${family.id}:${currentMonthKey}`] ?? []) : []),
+    [family, budgetsByKey, currentMonthKey]
+  );
+
+  const budgetAlertCount = useMemo(
+    () =>
+      notifications.filter((n) =>
+        /\b(?:budget|80%|100%|limit|overspent)\b/i.test(n.message)
+      ).length,
+    [notifications]
+  );
+
   const value = useMemo<BudgetsContextValue>(
     () => ({
       budgets,
+      currentMonthBudgets,
       notifications,
+      budgetAlertCount,
       selectedMonth,
       setSelectedMonth,
       loading,
@@ -155,7 +190,9 @@ export function BudgetsProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       budgets,
+      currentMonthBudgets,
       notifications,
+      budgetAlertCount,
       selectedMonth,
       loading,
       refreshBudgets,

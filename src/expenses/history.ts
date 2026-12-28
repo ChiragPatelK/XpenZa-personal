@@ -1,5 +1,8 @@
 import type { ExpenseListItem } from './ExpensesProvider';
 import { amountNumberToPaise } from './money';
+import { getIstDateKey } from '../utils/istDate';
+
+export { getIstDateKey };
 
 export type ActivityTypeFilter = 'all' | 'expense' | 'income';
 
@@ -96,21 +99,7 @@ export function calculateTotalsPaise(items: ExpenseListItem[]): {
   };
 }
 
-export function getIstDateKey(isoOrDate: string | Date): string {
-  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
-  if (Number.isNaN(date.getTime())) return '1970-01-01';
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-
-  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
-  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
-  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
-  return `${year}-${month}-${day}`;
-}
+// getIstDateKey is re-exported from ../utils/istDate for fast UTC+05:30 arithmetic.
 
 export function formatIstDayLabel(dateKey: string, now: Date = new Date()): string {
   const todayKey = getIstDateKey(now);

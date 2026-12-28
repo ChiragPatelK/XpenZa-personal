@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../lib/supabase';
-import { hasSmsPermission, RawSmsMessage, readInboxSms } from './smsBridge';
+import { hasSmsPermission, RawSmsMessage, readInboxSmsPaginated } from './smsBridge';
 import {
   computeSmsFingerprint,
   maskSensitiveSms,
@@ -698,6 +698,8 @@ export async function shouldRunForegroundAutoSync(): Promise<boolean> {
   return mode !== 'off' && lastSyncMs !== null;
 }
 
+let activeSmsSyncPromise: Promise<SmsSyncSummary | null> | null = null;
+
 export async function runSmsSync(params: {
   lookbackDays?: number;
   forceRescan7Days?: boolean;
@@ -706,43 +708,55 @@ export async function runSmsSync(params: {
   vendorRules: { match_text: string; category_id: string | null }[];
   userName?: string | null;
 }): Promise<SmsSyncSummary | null> {
-  const granted = await hasSmsPermission();
-  if (!granted || params.categories.length === 0) return null;
-
-  const now = Date.now();
-  const lastSyncMs = await getLastSmsSyncMs();
-  const explicitRescanDays =
-    typeof params.rescanDays === 'number' && params.rescanDays > 0
-      ? params.rescanDays
-      : params.forceRescan7Days
-        ? 7
-        : null;
-
-  const sinceMs =
-    explicitRescanDays !== null
-      ? now - explicitRescanDays * 24 * 60 * 60 * 1000
-      : lastSyncMs !== null
-        ? Math.max(0, lastSyncMs - 5 * 60 * 1000)
-        : now - (params.lookbackDays ?? 7) * 24 * 60 * 60 * 1000;
-
-  const devCfg = await getSmsDevTestConfig();
-  const allowedTestSenders =
-    __DEV__ && devCfg.enabled ? parseTestSenderList(devCfg.sendersText) : undefined;
-
-  const messages = await readInboxSms(sinceMs, 500);
-  const result = await processSmsBatch({
-    messages,
-    categories: params.categories,
-    vendorRules: params.vendorRules,
-    useAiFallback: true,
-    allowedTestSenders,
-    userName: params.userName,
-  });
-
-  if (result.errors.length === 0 && result.pendingRetry === 0) {
-    await setLastSmsSyncMs(now);
+  if (activeSmsSyncPromise) {
+    return activeSmsSyncPromise;
   }
-  return result;
+
+  activeSmsSyncPromise = (async () => {
+    const granted = await hasSmsPermission();
+    if (!granted || params.categories.length === 0) return null;
+
+    const now = Date.now();
+    const lastSyncMs = await getLastSmsSyncMs();
+    const explicitRescanDays =
+      typeof params.rescanDays === 'number' && params.rescanDays > 0
+        ? params.rescanDays
+        : params.forceRescan7Days
+          ? 7
+          : null;
+
+    const sinceMs =
+      explicitRescanDays !== null
+        ? now - explicitRescanDays * 24 * 60 * 60 * 1000
+        : lastSyncMs !== null
+          ? Math.max(0, lastSyncMs - 5 * 60 * 1000)
+          : now - (params.lookbackDays ?? 7) * 24 * 60 * 60 * 1000;
+
+    const devCfg = await getSmsDevTestConfig();
+    const allowedTestSenders =
+      __DEV__ && devCfg.enabled ? parseTestSenderList(devCfg.sendersText) : undefined;
+
+    const messages = await readInboxSmsPaginated(sinceMs);
+    const result = await processSmsBatch({
+      messages,
+      categories: params.categories,
+      vendorRules: params.vendorRules,
+      useAiFallback: true,
+      allowedTestSenders,
+      userName: params.userName,
+    });
+
+    if (result.errors.length === 0 && result.pendingRetry === 0) {
+      await setLastSmsSyncMs(now);
+    }
+    return result;
+  })();
+
+  try {
+    return await activeSmsSyncPromise;
+  } finally {
+    activeSmsSyncPromise = null;
+  }
 }
 
 export async function promoteIgnoredSmsToPayment(params: {

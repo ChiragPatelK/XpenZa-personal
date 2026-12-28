@@ -4,11 +4,13 @@ import { useAuth } from '../auth/AuthProvider';
 import { formatAuthError } from '../auth/errors';
 import { runSmsSync, shouldRunForegroundAutoSync } from '../capture/smsClient';
 import {
+  deleteOfflineExpense,
   enqueueOfflineExpense,
   flushOfflineQueue,
   getOfflineQueue,
   isNetworkOfflineError,
   QueuedOfflineExpense,
+  updateOfflineExpense,
 } from '../offline/offlineQueue';
 import { useFamily } from '../family/FamilyProvider';
 import { supabase } from '../lib/supabase';
@@ -43,7 +45,10 @@ interface ExpensesContextValue {
   vendors: Vendor[];
   vendorRules: VendorRule[];
   templates: QuickTemplate[];
+  offlineCounts: { pending: number; failed: number };
+  syncOfflineNow: () => Promise<{ synced: number; failed: number; remaining: number }>;
   loading: boolean;
+  loadError: string | null;
   lastDeleted: ExpenseListItem | null;
   refreshExpenses: () => Promise<void>;
   addExpense: (input: SaveExpenseInput) => Promise<SaveExpenseResult>;
@@ -131,50 +136,78 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   const [templates, setTemplates] = useState<QuickTemplate[]>([]);
   const [offlineQueue, setOfflineQueue] = useState<QueuedOfflineExpense[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [lastDeleted, setLastDeleted] = useState<ExpenseListItem | null>(null);
+  const refreshSeqRef = useRef(0);
 
   const refreshExpenses = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     if (!user) {
       setRawTransactions([]);
+      setOfflineQueue([]);
       setCategories([]);
       setVendors([]);
       setVendorRules([]);
       setTemplates([]);
+      setLoadError(null);
       setLoading(false);
       return;
     }
 
+    if (family) {
+      void getOfflineQueue(user.id, family.id)
+        .then((q) => {
+          if (seq === refreshSeqRef.current) setOfflineQueue(q);
+        })
+        .catch(() => {});
+    } else {
+      setOfflineQueue([]);
+    }
+
     setLoading(true);
     try {
-      const [{ data: catData }, { data: vData }, { data: vrData }, { data: tplData }, { data: txData }] =
-        await Promise.all([
-          supabase.from('categories').select('*').order('name', { ascending: true }),
-          supabase.from('vendors').select('*').order('name', { ascending: true }),
-          family
-            ? supabase.from('vendor_rules').select('*').eq('family_id', family.id)
-            : Promise.resolve({ data: [] as VendorRule[] }),
-          supabase
-            .from('quick_templates')
-            .select('*')
-            .eq('user_id', user.id)
-            .order('label', { ascending: true }),
-          family
-            ? supabase.rpc('visible_transactions')
-            : Promise.resolve({ data: [] as Transaction[] }),
-        ]);
+      const [catRes, vRes, vrRes, tplRes, txRes] = await Promise.all([
+        supabase.from('categories').select('*').order('name', { ascending: true }),
+        supabase.from('vendors').select('*').order('name', { ascending: true }),
+        family
+          ? supabase.from('vendor_rules').select('*').eq('family_id', family.id)
+          : Promise.resolve({ data: [] as VendorRule[], error: null }),
+        supabase
+          .from('quick_templates')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('label', { ascending: true }),
+        family
+          ? supabase.rpc('visible_transactions')
+          : Promise.resolve({ data: [] as Transaction[], error: null }),
+      ]);
 
-      setCategories((catData as Category[] | null) ?? []);
-      setVendors((vData as Vendor[] | null) ?? []);
-      setVendorRules((vrData as VendorRule[] | null) ?? []);
-      setTemplates((tplData as QuickTemplate[] | null) ?? []);
+      if (seq !== refreshSeqRef.current) return;
 
-      const activeTxs = ((txData as Transaction[] | null) ?? [])
+      if (txRes.error) {
+        setLoadError(formatAuthError(txRes.error));
+        return;
+      }
+
+      setLoadError(null);
+      if (catRes.data) setCategories(catRes.data as Category[]);
+      if (vRes.data) setVendors(vRes.data as Vendor[]);
+      if (vrRes.data) setVendorRules(vrRes.data as VendorRule[]);
+      if (tplRes.data) setTemplates(tplRes.data as QuickTemplate[]);
+
+      const activeTxs = ((txRes.data as Transaction[] | null) ?? [])
         .filter((t) => !t.deleted_at)
         .sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime());
 
       setRawTransactions(activeTxs);
+    } catch (err) {
+      if (seq === refreshSeqRef.current) {
+        setLoadError(formatAuthError(err));
+      }
     } finally {
-      setLoading(false);
+      if (seq === refreshSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [user, family]);
 
@@ -310,6 +343,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
             paymentMethod: input.paymentMethod,
             note: input.note,
             isPrivate: input.isPrivate,
+            receiptUri: input.receiptUri ?? null,
             queuedAt: new Date().toISOString(),
           });
           setOfflineQueue(nextQueue);
@@ -331,6 +365,11 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       patch: Omit<SaveExpenseInput, 'clientId' | 'receiptUri'>
     ): Promise<{ error: string | null }> => {
       if (!user) return { error: 'Not signed in' };
+      if (offlineQueue.some((q) => q.clientId === id)) {
+        await updateOfflineExpense(id, user.id, patch);
+        if (family) setOfflineQueue(await getOfflineQueue(user.id, family.id));
+        return { error: null };
+      }
       try {
         const { error } = await supabase
           .from('transactions')
@@ -352,12 +391,17 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
         return { error: formatAuthError(err) };
       }
     },
-    [user, refreshExpenses]
+    [user, family, offlineQueue, refreshExpenses]
   );
 
   const softDeleteExpense = useCallback(
     async (id: string): Promise<{ error: string | null }> => {
       if (!user) return { error: 'Not signed in' };
+      if (offlineQueue.some((q) => q.clientId === id)) {
+        await deleteOfflineExpense(id, user.id);
+        if (family) setOfflineQueue(await getOfflineQueue(user.id, family.id));
+        return { error: null };
+      }
       const target = expenses.find((e) => e.id === id) ?? null;
       try {
         const { error } = await supabase
@@ -374,7 +418,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
         return { error: formatAuthError(err) };
       }
     },
-    [user, expenses, refreshExpenses]
+    [user, family, offlineQueue, expenses, refreshExpenses]
   );
 
   const undoLastDelete = useCallback(async (): Promise<{ error: string | null }> => {
@@ -749,11 +793,11 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   const triggerGatedAutoSync = useCallback(async () => {
     if (!user || !family || loading || categories.length === 0) return;
     try {
-      const queued = await getOfflineQueue();
+      const queued = await getOfflineQueue(user.id, family.id);
       setOfflineQueue(queued);
       if (queued.length > 0) {
-        const flushed = await flushOfflineQueue();
-        setOfflineQueue(await getOfflineQueue());
+        const flushed = await flushOfflineQueue(user.id, family.id);
+        setOfflineQueue(await getOfflineQueue(user.id, family.id));
         if (flushed.synced > 0) {
           await refreshExpenses();
         }
@@ -794,6 +838,24 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [user, family, loading, categories.length, triggerGatedAutoSync]);
 
+  const offlineCounts = useMemo(
+    () => ({
+      pending: offlineQueue.filter((q) => q.syncStatus === 'pending').length,
+      failed: offlineQueue.filter((q) => q.syncStatus === 'failed').length,
+    }),
+    [offlineQueue]
+  );
+
+  const syncOfflineNow = useCallback(async () => {
+    if (!user || !family) return { synced: 0, failed: 0, remaining: 0 };
+    const res = await flushOfflineQueue(user.id, family.id, { forceRetryFailed: true });
+    setOfflineQueue(await getOfflineQueue(user.id, family.id));
+    if (res.synced > 0) {
+      await refreshExpenses();
+    }
+    return res;
+  }, [user, family, refreshExpenses]);
+
   const value = useMemo<ExpensesContextValue>(
     () => ({
       expenses,
@@ -801,7 +863,10 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       vendors,
       vendorRules,
       templates,
+      offlineCounts,
+      syncOfflineNow,
       loading,
+      loadError,
       lastDeleted,
       refreshExpenses,
       addExpense,
@@ -829,7 +894,10 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       vendors,
       vendorRules,
       templates,
+      offlineCounts,
+      syncOfflineNow,
       loading,
+      loadError,
       lastDeleted,
       refreshExpenses,
       addExpense,

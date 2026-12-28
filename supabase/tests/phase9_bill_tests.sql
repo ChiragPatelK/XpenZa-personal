@@ -79,6 +79,7 @@ BEGIN
     );
     RAISE EXCEPTION 'FAIL: mismatched computed total should fail';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: server rejected inconsistent group sum';
   END;
 

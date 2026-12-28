@@ -102,7 +102,7 @@ export function computeBudgetDashboard(params: {
   let privateTotalPaise = 0;
 
   for (const tx of transactions) {
-    if (tx.deleted_at || tx.status === 'flagged') continue;
+    if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
     if (tx.type !== 'expense' && tx.type !== 'refund') continue;
     if (!getIstDateKey(tx.occurred_at).startsWith(monthKey)) continue;
     if (scope === 'personal' && tx.user_id !== effectiveMemberId) continue;

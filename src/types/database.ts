@@ -13,6 +13,8 @@ export interface Profile {
   name: string;
   phone: string | null;
   created_at: string;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
 }
 
 export interface Family {
@@ -78,6 +80,7 @@ export interface Transaction {
   merged_into_id?: string | null;
   deleted_at: string | null;
   created_at: string;
+  is_demo?: boolean;
 }
 
 export interface Transfer {

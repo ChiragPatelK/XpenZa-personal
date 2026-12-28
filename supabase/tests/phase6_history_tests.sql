@@ -60,6 +60,7 @@ BEGIN
     PERFORM public.merge_transactions(v_tx1.id, v_tx2.id);
     RAISE EXCEPTION 'FAIL: Head should not be able to merge Member transactions';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: non-owner blocked from merge_transactions';
   END;
 

@@ -204,11 +204,23 @@ Deno.serve(async (req: Request) => {
     const start = `${monthKey}-01T00:00:00+05:30`;
     const end = `${monthKey}-${String(lastDay).padStart(2, '0')}T23:59:59+05:30`;
 
-    const [{ data: sumData }, { data: catData }, { data: budData }] = await Promise.all([
+    const [
+      { data: sumData, error: sumErr },
+      { data: catData, error: catErr },
+      { data: budData, error: budErr },
+    ] = await Promise.all([
       supabase.rpc('ai_query_spend_summary', { p_start: start, p_end: end }),
       supabase.rpc('ai_query_top_categories', { p_start: start, p_end: end, p_limit: 5 }),
       supabase.rpc('ai_query_budget_status', { p_month_key: monthKey }),
     ]);
+
+    if (sumErr || catErr || budErr) {
+      const msg = sumErr?.message || catErr?.message || budErr?.message || 'Database query failed';
+      return new Response(JSON.stringify({ error: `Unable to load financial summary: ${msg}` }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     const payload = { monthKey, summary: sumData, topCategories: catData, budgets: budData };
     const aiText = await callTextModel({
@@ -293,49 +305,64 @@ Deno.serve(async (req: Request) => {
 
   const bounds = getIstDateBounds(plan.range);
   let dbResult: Record<string, unknown> = {};
+  let rpcError: string | null = null;
 
   if (plan.tool === 'spend_summary') {
-    const { data } = await supabase.rpc('ai_query_spend_summary', {
+    const { data, error } = await supabase.rpc('ai_query_spend_summary', {
       p_start: bounds.start,
       p_end: bounds.end,
       p_category_name: plan.category_name,
       p_scope: plan.scope,
     });
+    if (error) rpcError = error.message;
     dbResult = (data as Record<string, unknown>) ?? {};
   } else if (plan.tool === 'top_categories') {
-    const { data } = await supabase.rpc('ai_query_top_categories', {
+    const { data, error } = await supabase.rpc('ai_query_top_categories', {
       p_start: bounds.start,
       p_end: bounds.end,
       p_limit: 5,
     });
+    if (error) rpcError = error.message;
     dbResult = (data as Record<string, unknown>) ?? {};
   } else if (plan.tool === 'vendor_spend') {
-    const { data } = await supabase.rpc('ai_query_vendor_spend', {
+    const { data, error } = await supabase.rpc('ai_query_vendor_spend', {
       p_vendor_query: plan.vendor_query || '',
       p_start: bounds.start,
       p_end: bounds.end,
     });
+    if (error) rpcError = error.message;
     dbResult = (data as Record<string, unknown>) ?? {};
     // If vendor search found nothing, also include category breakdown so AI can give a helpful answer
-    if (dbResult.found === false) {
-      const { data: fallbackCats } = await supabase.rpc('ai_query_top_categories', {
+    if (!rpcError && dbResult.found === false) {
+      const { data: fallbackCats, error: fbErr } = await supabase.rpc('ai_query_top_categories', {
         p_start: bounds.start,
         p_end: bounds.end,
         p_limit: 8,
       });
+      if (fbErr) rpcError = fbErr.message;
       dbResult = { vendorSearch: dbResult, monthBreakdown: fallbackCats };
     }
   } else if (plan.tool === 'budget_status') {
-    const { data } = await supabase.rpc('ai_query_budget_status', {
+    const { data, error } = await supabase.rpc('ai_query_budget_status', {
       p_month_key: bounds.monthKey,
     });
+    if (error) rpcError = error.message;
     dbResult = (data as Record<string, unknown>) ?? {};
   } else if (plan.tool === 'loans_summary') {
-    const { data } = await supabase.rpc('ai_query_loans_summary');
+    const { data, error } = await supabase.rpc('ai_query_loans_summary');
+    if (error) rpcError = error.message;
     dbResult = (data as Record<string, unknown>) ?? {};
   } else {
-    const { data } = await supabase.rpc('ai_query_upcoming_bills', { p_days: 7 });
+    const { data, error } = await supabase.rpc('ai_query_upcoming_bills', { p_days: 7 });
+    if (error) rpcError = error.message;
     dbResult = (data as Record<string, unknown>) ?? {};
+  }
+
+  if (rpcError) {
+    return new Response(
+      JSON.stringify({ error: `Database query failed (${plan.tool}): ${rpcError}` }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    );
   }
 
   const answer = await callTextModel({

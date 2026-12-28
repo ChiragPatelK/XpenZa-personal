@@ -2,6 +2,7 @@ import type { ExpenseListItem } from '../expenses/ExpensesProvider';
 import { isMaskedPrivateEntry } from '../expenses/history';
 import { amountNumberToPaise } from '../expenses/money';
 import type { BillReminder } from '../types/database';
+import { getDaysInMonth, getIstDateKey, getIstNowParts } from '../utils/istDate';
 
 export interface UnusualSpendAlert {
   transactionId: string;
@@ -53,6 +54,7 @@ export function detectUnusualSpend(
         t.type === 'expense' &&
         t.status === 'confirmed' &&
         !t.deleted_at &&
+        !t.is_demo &&
         !isMaskedPrivateEntry(t, currentUserId) &&
         t.category_id
     )
@@ -100,6 +102,7 @@ export function detectPriceHikes(
         t.type === 'expense' &&
         t.status === 'confirmed' &&
         !t.deleted_at &&
+        !t.is_demo &&
         !isMaskedPrivateEntry(t, currentUserId) &&
         t.note &&
         t.note.trim().length >= 2
@@ -151,10 +154,10 @@ export function computeMonthForecast(params: {
   const [yStr, mStr] = monthKey.split('-');
   const y = Number(yStr);
   const m = Number(mStr);
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const isCurrentMonth =
-    now.getFullYear() === y && now.getMonth() + 1 === m;
-  const daysElapsed = isCurrentMonth ? Math.max(1, now.getDate()) : daysInMonth;
+  const daysInMonth = getDaysInMonth(y, m);
+  const istNow = getIstNowParts(now);
+  const isCurrentMonth = istNow.year === y && istNow.month === m;
+  const daysElapsed = isCurrentMonth ? Math.max(1, istNow.day) : daysInMonth;
   const daysLeft = isCurrentMonth ? Math.max(0, daysInMonth - daysElapsed) : 0;
 
   let grossPaise = 0;
@@ -162,8 +165,8 @@ export function computeMonthForecast(params: {
   const monthExpenses: ExpenseListItem[] = [];
 
   for (const tx of transactions) {
-    if (tx.deleted_at || tx.status !== 'confirmed') continue;
-    if (!tx.occurred_at.startsWith(monthKey)) continue;
+    if (tx.deleted_at || tx.is_demo || tx.status !== 'confirmed') continue;
+    if (!getIstDateKey(tx.occurred_at).startsWith(monthKey)) continue;
     if (tx.type === 'expense') {
       grossPaise += amountNumberToPaise(tx.amount);
       monthExpenses.push(tx);

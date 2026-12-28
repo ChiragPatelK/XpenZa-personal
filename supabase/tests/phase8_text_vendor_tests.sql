@@ -51,6 +51,7 @@ BEGIN
     );
     RAISE EXCEPTION 'FAIL: should reject category from another family';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: save_captured_expense rejected foreign category';
   END;
 
@@ -60,6 +61,7 @@ BEGIN
     );
     RAISE EXCEPTION 'FAIL: should reject unknown vendor_id';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: save_captured_expense rejected invalid vendor_id';
   END;
 

@@ -55,7 +55,8 @@
       "expo-secure-store",
       "./plugins/withShareTarget",
       "./plugins/withSmsReader",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true

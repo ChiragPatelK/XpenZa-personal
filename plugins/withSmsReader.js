@@ -20,7 +20,7 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
   override fun getName(): String = "XpenZaSmsReader"
 
   @ReactMethod
-  fun readInboxSms(sinceMs: Double, maxCount: Int, promise: Promise) {
+  fun readInboxSms(sinceMs: Double, maxCount: Int, beforeMs: Double, promise: Promise) {
     val granted = ContextCompat.checkSelfPermission(
       reactContext,
       Manifest.permission.READ_SMS
@@ -35,8 +35,13 @@ class SmsReaderModule(private val reactContext: ReactApplicationContext) :
     val result = Arguments.createArray()
     val uri = Uri.parse("content://sms/inbox")
     val projection = arrayOf("_id", "address", "body", "date")
-    val selection = "date >= ?"
-    val selectionArgs = arrayOf(sinceMs.toLong().toString())
+    val hasBefore = beforeMs > 0.0
+    val selection = if (hasBefore) "date >= ? AND date < ?" else "date >= ?"
+    val selectionArgs = if (hasBefore) {
+      arrayOf(sinceMs.toLong().toString(), beforeMs.toLong().toString())
+    } else {
+      arrayOf(sinceMs.toLong().toString())
+    }
 
     try {
       reactContext.contentResolver.query(

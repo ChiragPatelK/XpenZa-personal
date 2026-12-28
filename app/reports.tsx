@@ -1,15 +1,23 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, FileSpreadsheet, FileText } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
-import { getIstMonthKey } from '../src/budgets/calculations';
-import { Button, Card, Input, Toast } from '../src/components';
+import { Button, Card, Chip, Input, Toast } from '../src/components';
 import { useExpenses } from '../src/expenses/ExpensesProvider';
+import { calculateTotalsPaise } from '../src/expenses/history';
 import { useFamily } from '../src/family/FamilyProvider';
-import { exportMonthlyCsv, exportMonthlyPdf } from '../src/reports/reportExport';
+import {
+  exportMonthlyCsv,
+  exportMonthlyPdf,
+  filterReportTransactions,
+  ReportPeriod,
+} from '../src/reports/reportExport';
 import { useTheme } from '../src/theme/ThemeProvider';
+import { getIstMonthKey, isValidMonthKey, shiftIstMonthKey } from '../src/utils/istDate';
+
+type PeriodMode = 'this_month' | 'last_month' | 'custom';
 
 export default function ReportsScreen() {
   const router = useRouter();
@@ -19,35 +27,53 @@ export default function ReportsScreen() {
   const { family } = useFamily();
   const { expenses } = useExpenses();
 
-  const [monthKey, setMonthKey] = useState(getIstMonthKey());
+  const currentMonth = getIstMonthKey();
+  const prevMonth = shiftIstMonthKey(currentMonth, -1);
+
+  const [mode, setMode] = useState<PeriodMode>('this_month');
+  const [startDate, setStartDate] = useState(`${currentMonth}-01`);
+  const [endDate, setEndDate] = useState(`${currentMonth}-28`);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
 
-  const handleCsv = async () => {
-    if (!/^\d{4}-\d{2}$/.test(monthKey.trim())) {
-      setToast({ message: 'Enter month as YYYY-MM', tone: 'red' });
-      return;
+  const period = useMemo<ReportPeriod | null>(() => {
+    if (mode === 'this_month') return { label: currentMonth, monthKey: currentMonth };
+    if (mode === 'last_month') return { label: prevMonth, monthKey: prevMonth };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDate.trim()) && /^\d{4}-\d{2}-\d{2}$/.test(endDate.trim()) && startDate.trim() <= endDate.trim()) {
+      return {
+        label: `${startDate.trim()}_to_${endDate.trim()}`,
+        startDateKey: startDate.trim(),
+        endDateKey: endDate.trim(),
+      };
     }
-    setBusy(true);
-    try {
-      await exportMonthlyCsv(expenses, monthKey.trim(), user?.id ?? null);
-    } catch (err) {
-      setToast({ message: err instanceof Error ? err.message : 'CSV export failed', tone: 'red' });
-    } finally {
-      setBusy(false);
-    }
-  };
+    return null;
+  }, [mode, currentMonth, prevMonth, startDate, endDate]);
 
-  const handlePdf = async () => {
-    if (!/^\d{4}-\d{2}$/.test(monthKey.trim())) {
-      setToast({ message: 'Enter month as YYYY-MM', tone: 'red' });
+  const preview = useMemo(() => {
+    if (!period) return null;
+    const rows = filterReportTransactions(expenses, period);
+    const totals = calculateTotalsPaise(rows);
+    return {
+      count: rows.length,
+      netSpend: totals.netExpensePaise / 100,
+      income: totals.incomePaise / 100,
+    };
+  }, [expenses, period]);
+
+  const validateAndRun = async (fn: (p: ReportPeriod) => Promise<void>) => {
+    if (!period || (period.monthKey && !isValidMonthKey(period.monthKey))) {
+      setToast({ message: 'Enter a valid date range (YYYY-MM-DD)', tone: 'red' });
+      return;
+    }
+    if (!preview || preview.count === 0) {
+      setToast({ message: 'No entries in this period to export', tone: 'red' });
       return;
     }
     setBusy(true);
     try {
-      await exportMonthlyPdf(expenses, monthKey.trim(), family?.name || 'My Family', user?.id ?? null);
+      await fn(period);
     } catch (err) {
-      setToast({ message: err instanceof Error ? err.message : 'PDF export failed', tone: 'red' });
+      setToast({ message: err instanceof Error ? err.message : 'Export failed', tone: 'red' });
     } finally {
       setBusy(false);
     }
@@ -70,19 +96,43 @@ export default function ReportsScreen() {
 
         <Card tone="surface">
           <View style={{ gap: spacing.md }}>
-            <Input
-              label="Month (YYYY-MM)"
-              value={monthKey}
-              onChangeText={setMonthKey}
-              placeholder="2026-12"
-            />
+            <View style={styles.chipRow}>
+              <Chip label={`This month (${currentMonth})`} selected={mode === 'this_month'} onPress={() => setMode('this_month')} />
+              <Chip label={`Last month (${prevMonth})`} selected={mode === 'last_month'} onPress={() => setMode('last_month')} />
+              <Chip label="Custom range" selected={mode === 'custom'} onPress={() => setMode('custom')} />
+            </View>
+
+            {mode === 'custom' ? (
+              <View style={{ gap: spacing.sm }}>
+                <Input label="Start Date (YYYY-MM-DD)" value={startDate} onChangeText={setStartDate} placeholder="2026-12-01" />
+                <Input label="End Date (YYYY-MM-DD)" value={endDate} onChangeText={setEndDate} placeholder="2026-12-31" />
+              </View>
+            ) : null}
+
+            {preview ? (
+              <Card tone="yellow">
+                <View style={{ gap: 4 }}>
+                  <Text style={[styles.previewTitle, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                    Preview ({preview.count} entries)
+                  </Text>
+                  <Text style={[styles.previewBody, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+                    Net Spend: ₹{preview.netSpend.toFixed(2)} · Income: ₹{preview.income.toFixed(2)}
+                  </Text>
+                </View>
+              </Card>
+            ) : null}
+
             <Button
               label="Export PDF Report"
               variant="primary"
               fullWidth
               loading={busy}
               icon={<FileText size={18} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={() => void handlePdf()}
+              onPress={() =>
+                void validateAndRun((p) =>
+                  exportMonthlyPdf(expenses, p, family?.name || 'My Family', user?.id ?? null)
+                )
+              }
             />
             <Button
               label="Export CSV Report"
@@ -90,7 +140,9 @@ export default function ReportsScreen() {
               fullWidth
               loading={busy}
               icon={<FileSpreadsheet size={18} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={() => void handleCsv()}
+              onPress={() =>
+                void validateAndRun((p) => exportMonthlyCsv(expenses, p, user?.id ?? null))
+              }
             />
           </View>
         </Card>
@@ -109,5 +161,8 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 1 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 22 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  previewTitle: { fontSize: 15 },
+  previewBody: { fontSize: 13 },
   toastBox: { position: 'absolute', left: 16, right: 16, bottom: 24 },
 });

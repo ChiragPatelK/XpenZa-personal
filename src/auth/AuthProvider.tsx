@@ -67,22 +67,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = useCallback(async (userId: string, fallbackName?: string) => {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, name, phone, created_at')
+      .select('id, name, phone, created_at, is_deleted, deleted_at')
       .eq('id', userId)
       .maybeSingle();
 
     if (!error && data) {
-      setProfile(data as Profile);
+      const prof = data as Profile;
+      if (prof.is_deleted) {
+        await supabase.auth.signOut();
+        setProfile(null);
+        return;
+      }
+      setProfile(prof);
       return;
     }
 
     if (fallbackName) {
       const { data: inserted } = await supabase
         .from('profiles')
-        .upsert({ id: userId, name: fallbackName }, { onConflict: 'id' })
-        .select('id, name, phone, created_at')
+        .upsert({ id: userId, name: fallbackName }, { onConflict: 'id', ignoreDuplicates: true })
+        .select('id, name, phone, created_at, is_deleted, deleted_at')
         .maybeSingle();
-      if (inserted) setProfile(inserted as Profile);
+      if (inserted && !(inserted as Profile).is_deleted) {
+        setProfile(inserted as Profile);
+      }
     }
   }, []);
 

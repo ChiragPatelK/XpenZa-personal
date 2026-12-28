@@ -61,7 +61,6 @@ export default function StatementImportScreen() {
         vendorRules,
       });
       // Never retain password in state after request completes
-      setPassword('');
       if (res.needsPassword) {
         setNeedsPassword(true);
         setToastMsg(res.error || 'Enter PDF password.');
@@ -76,6 +75,7 @@ export default function StatementImportScreen() {
         setToastMsg(`Parsed ${res.rows.length} rows.`);
       }
     } finally {
+      setPassword('');
       setLoading(false);
     }
   };

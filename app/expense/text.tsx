@@ -81,6 +81,7 @@ export default function TextEntryScreen() {
     }
 
     setSaving(true);
+    const savedIds = new Set<string>();
     try {
       for (const draft of drafts) {
         const paise = parseAmountToPaise(draft.amountInput)!;
@@ -100,9 +101,20 @@ export default function TextEntryScreen() {
         });
 
         if (res.error) {
-          setToast({ message: res.error, tone: 'red' });
+          if (savedIds.size > 0) {
+            setDrafts((prev) => prev.filter((d) => !savedIds.has(d.clientId)));
+          }
+          setToast({
+            message:
+              savedIds.size > 0
+                ? `Saved ${savedIds.size} draft(s), but failed on remaining: ${res.error}`
+                : res.error,
+            tone: 'red',
+          });
           return;
         }
+
+        savedIds.add(draft.clientId);
 
         if (draft.alwaysUseRule && draft.ruleMatchText.trim()) {
           const ruleRes = await saveVendorRule(
@@ -111,6 +123,7 @@ export default function TextEntryScreen() {
             draft.categoryId
           );
           if (ruleRes.error) {
+            setDrafts((prev) => prev.filter((d) => !savedIds.has(d.clientId)));
             setToast({
               message: `Expense saved, but rule not updated: ${ruleRes.error}`,
               tone: 'yellow',

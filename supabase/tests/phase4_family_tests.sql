@@ -65,6 +65,7 @@ BEGIN
     PERFORM public.reset_family_invite();
     RAISE EXCEPTION 'FAIL: member should not reset invite';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: member blocked from reset_family_invite';
   END;
 
@@ -73,6 +74,7 @@ BEGIN
     PERFORM public.set_family_visibility('everyone_sees_all');
     RAISE EXCEPTION 'FAIL: co_head should not change visibility';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: co_head blocked from set_family_visibility';
   END;
 
@@ -82,6 +84,7 @@ BEGIN
     PERFORM public.set_member_role(v_member, 'member');
     RAISE EXCEPTION 'FAIL: outsider should not manage roles';
   EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
     RAISE NOTICE 'PASS: outsider blocked from set_member_role';
   END;
 
