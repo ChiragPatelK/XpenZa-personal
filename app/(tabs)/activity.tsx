@@ -29,7 +29,12 @@ import { formatIstDateTime } from '../../src/expenses/money';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 export default function ActivityTabScreen() {
-  const { categoryId: initialCategoryParam } = useLocalSearchParams<{ categoryId?: string }>();
+  const params = useLocalSearchParams<{
+    categoryId?: string;
+    monthKey?: string;
+    memberId?: string;
+    budgetDrilldown?: string;
+  }>();
   const router = useRouter();
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
@@ -40,13 +45,22 @@ export default function ActivityTabScreen() {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
   const [showSpendMap, setShowSpendMap] = useState(false);
-  const [categoryId, setCategoryId] = useState<string | null>(initialCategoryParam ?? null);
-  const [lastParamCat, setLastParamCat] = useState<string | undefined>(initialCategoryParam);
+  const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
+  const [monthKeyFilter, setMonthKeyFilter] = useState<string | null>(params.monthKey ?? null);
+  const [memberIdFilter, setMemberIdFilter] = useState<string | null>(
+    params.memberId ? params.memberId : null
+  );
+  const [budgetDrilldown, setBudgetDrilldown] = useState<boolean>(params.budgetDrilldown === '1');
+  const paramSignature = `${params.categoryId ?? ''}|${params.monthKey ?? ''}|${params.memberId ?? ''}|${params.budgetDrilldown ?? ''}`;
+  const [lastParamSig, setLastParamSig] = useState<string>(paramSignature);
 
-  if (initialCategoryParam && initialCategoryParam !== lastParamCat) {
-    setLastParamCat(initialCategoryParam);
+  if (paramSignature !== lastParamSig) {
+    setLastParamSig(paramSignature);
     setShowSpendMap(false);
-    setCategoryId(initialCategoryParam);
+    setCategoryId(params.categoryId ?? null);
+    setMonthKeyFilter(params.monthKey ?? null);
+    setMemberIdFilter(params.memberId ? params.memberId : null);
+    setBudgetDrilldown(params.budgetDrilldown === '1');
   }
   const [privateOnly, setPrivateOnly] = useState(false);
   const { budgets } = useBudgets();
@@ -66,10 +80,18 @@ export default function ActivityTabScreen() {
     () =>
       filterTransactions(
         expenses,
-        { query, typeFilter, categoryId, privateOnly },
+        {
+          query,
+          typeFilter,
+          categoryId,
+          privateOnly,
+          monthKey: monthKeyFilter,
+          memberId: memberIdFilter,
+          budgetDrilldown,
+        },
         user?.id ?? null
       ),
-    [expenses, query, typeFilter, categoryId, privateOnly, user?.id]
+    [expenses, query, typeFilter, categoryId, privateOnly, monthKeyFilter, memberIdFilter, budgetDrilldown, user?.id]
   );
 
   const { netExpensePaise, incomePaise } = useMemo(
@@ -265,6 +287,48 @@ export default function ActivityTabScreen() {
             />
           </View>
         </ScrollView>
+
+        {monthKeyFilter || memberIdFilter || budgetDrilldown ? (
+          <View style={styles.wrapRow}>
+            {monthKeyFilter ? (
+              <Chip
+                label={`Month: ${monthKeyFilter} ×`}
+                tone="yellow"
+                selected
+                onPress={() => setMonthKeyFilter(null)}
+              />
+            ) : null}
+            {memberIdFilter ? (
+              <Chip
+                label="Member scope ×"
+                tone="pink"
+                selected
+                onPress={() => setMemberIdFilter(null)}
+              />
+            ) : null}
+            {budgetDrilldown ? (
+              <Chip
+                label="Excludes private & flagged ×"
+                tone="blue"
+                selected
+                onPress={() => setBudgetDrilldown(false)}
+              />
+            ) : null}
+            <Chip
+              label="Clear all"
+              tone="red"
+              onPress={() => {
+                setCategoryId(null);
+                setMonthKeyFilter(null);
+                setMemberIdFilter(null);
+                setBudgetDrilldown(false);
+                setPrivateOnly(false);
+                setTypeFilter('all');
+                setQuery('');
+              }}
+            />
+          </View>
+        ) : null}
 
         <Card tone="surface">
           <View style={styles.rowBetween}>

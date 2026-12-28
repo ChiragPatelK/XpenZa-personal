@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Tabs, usePathname, useRouter } from 'expo-router';
+import { Tabs, useFocusEffect, usePathname, useRouter } from 'expo-router';
 import {
   AskAISheet,
   CaptureAction,
@@ -11,6 +11,7 @@ import {
   Toast,
 } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import { setAiReturnToSheet, useAiChatStore } from '../../src/insights/aiChatStore';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 function pathToTab(pathname: string): TabKey {
@@ -28,6 +29,16 @@ export default function TabsLayout() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [aiSheetOpen, setAiSheetOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const { returnToSheetOnClose } = useAiChatStore();
+
+  useFocusEffect(
+    useCallback(() => {
+      if (returnToSheetOnClose) {
+        setAiReturnToSheet(false);
+        setAiSheetOpen(true);
+      }
+    }, [returnToSheetOnClose])
+  );
 
   const activeTab = pathToTab(pathname);
 
@@ -97,6 +108,7 @@ export default function TabsLayout() {
         activeTab={activeTab}
         onClose={() => setAiSheetOpen(false)}
         onExpand={() => {
+          setAiReturnToSheet(true);
           setAiSheetOpen(false);
           router.push('/ask-ai');
         }}

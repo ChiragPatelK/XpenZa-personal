@@ -53,10 +53,24 @@ export default function ReportsScreen() {
     if (!period) return null;
     const rows = filterReportTransactions(expenses, period);
     const totals = calculateTotalsPaise(rows);
+    const catTotals = new Map<string, number>();
+    for (const r of rows) {
+      if (r.type !== 'expense' && r.type !== 'refund') continue;
+      const label = r.is_private ? 'Private' : (r.category_name ?? 'Other');
+      const delta = r.type === 'expense' ? Number(r.amount) : -Number(r.amount);
+      catTotals.set(label, (catTotals.get(label) ?? 0) + delta);
+    }
+    const categoriesBreakdown = Array.from(catTotals.entries())
+      .map(([name, amount]) => ({ name, amount }))
+      .filter((c) => c.amount > 0)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 6);
+
     return {
       count: rows.length,
       netSpend: totals.netExpensePaise / 100,
       income: totals.incomePaise / 100,
+      categoriesBreakdown,
     };
   }, [expenses, period]);
 
@@ -110,14 +124,21 @@ export default function ReportsScreen() {
             ) : null}
 
             {preview ? (
-              <Card tone="yellow">
-                <View style={{ gap: 4 }}>
-                  <Text style={[styles.previewTitle, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-                    Preview ({preview.count} entries)
+              <Card tone="wallet">
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.previewTitle, { color: colors.walletCardText, fontFamily: fonts.bold }]}>
+                    Summary ({preview.count} entries)
                   </Text>
-                  <Text style={[styles.previewBody, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-                    Net Spend: ₹{preview.netSpend.toFixed(2)} · Income: ₹{preview.income.toFixed(2)}
+                  <Text style={[styles.previewSub, { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium }]}>
+                    Net Spend: ₹{preview.netSpend.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {' · '}
+                    Income: ₹{preview.income.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </Text>
+                  {preview.categoriesBreakdown.length > 0 ? (
+                    <Text style={[styles.previewSub, { color: 'rgba(255,255,255,0.75)', fontFamily: fonts.regular }]}>
+                      Top: {preview.categoriesBreakdown.map((c) => `${c.name} (₹${c.amount.toFixed(0)})`).join(', ')}
+                    </Text>
+                  ) : null}
                 </View>
               </Card>
             ) : null}
@@ -163,6 +184,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 22 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   previewTitle: { fontSize: 15 },
+  previewSub: { fontSize: 13 },
   previewBody: { fontSize: 13 },
   toastBox: { position: 'absolute', left: 16, right: 16, bottom: 24 },
 });

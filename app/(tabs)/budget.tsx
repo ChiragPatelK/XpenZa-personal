@@ -394,7 +394,15 @@ export default function BudgetTabScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`View ${jar.categoryName} transactions`}
                   onPress={() =>
-                    router.push({ pathname: '/(tabs)/activity', params: { categoryId: jar.categoryId } })
+                    router.push({
+                      pathname: '/(tabs)/activity',
+                      params: {
+                        categoryId: jar.categoryId,
+                        monthKey: selectedMonth,
+                        memberId: effectiveScope === 'personal' ? (targetMemberId || user?.id || '') : '',
+                        budgetDrilldown: '1',
+                      },
+                    })
                   }
                 >
                 <Card tone="surface">

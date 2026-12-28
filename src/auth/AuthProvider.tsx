@@ -3,6 +3,7 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { resetAiChatStore } from '../insights/aiChatStore';
 import { formatAuthError } from './errors';
 import type { Profile } from '../types/database';
 
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!error && data) {
       const prof = data as Profile;
       if (prof.is_deleted) {
+        resetAiChatStore();
         await supabase.auth.signOut();
         setProfile(null);
         return;
@@ -250,6 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     setIsRecovery(false);
+    resetAiChatStore();
     await supabase.auth.signOut();
   }, []);
 

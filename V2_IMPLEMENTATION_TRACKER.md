@@ -21,4 +21,4 @@
 - [x] **Phase 12 — Motion & Microinteractions**: `VERIFIED COMPLETE` (150–300ms subtle scale/layout transitions + `AccessibilityInfo.isReduceMotionEnabled()` guard in `WalletStack`)
 - [x] **Phase 13 — Responsiveness & Accessibility**: `PARTIALLY COMPLETE` (tabular numerals, `adjustsFontSizeToFit`, 48dp+ touch targets, keyboard-aware `FloatingAIButton` & `AddExpenseScreen`; multi-width device screenshot matrix pending)
 - [ ] **Phase 14 — Actual Visual Verification**: `BLOCKED` (21-screen screenshot capture & visual inspection requires interactive device session)
-- [x] **Phase 15 — Final Regression Testing**: `VERIFIED COMPLETE` (`tsc`, `eslint`, `jest --runInBand`, `expo-doctor`)
+- [x] **Phase 15 — Final Regression Testing**: `VERIFIED COMPLETE` (`tsc` 0 errors, `eslint` 0 errors, `jest` 21/21 suites / 125/125 tests passed, `expo-doctor` 20/20 checks passed)

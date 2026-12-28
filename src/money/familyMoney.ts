@@ -51,6 +51,7 @@ export function getUpcomingReminders(
 
 export async function addIncome(params: {
   amount: number;
+  occurredAtIso?: string;
   note?: string;
   paymentMethod?: string;
   isPrivate?: boolean;
@@ -59,6 +60,7 @@ export async function addIncome(params: {
   const { error } = await supabase.rpc('add_income', {
     p_client_id: params.clientId ?? generateClientUuid(),
     p_amount: params.amount,
+    p_occurred_at: params.occurredAtIso ?? new Date().toISOString(),
     p_note: params.note ?? null,
     p_payment_method: params.paymentMethod ?? 'Bank',
     p_is_private: Boolean(params.isPrivate),

@@ -26,6 +26,7 @@ import {
 import { ExpensesProvider } from '../src/expenses/ExpensesProvider';
 import { FamilyProvider, useFamily } from '../src/family/FamilyProvider';
 import { extractInviteCodeFromUrl } from '../src/family/invite';
+import { syncAiChatSession } from '../src/insights/aiChatStore';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
 
 export { ErrorBoundary } from 'expo-router';
@@ -34,11 +35,15 @@ SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
   const { mode, theme } = useTheme();
-  const { session, loading, isRecovery } = useAuth();
-  const { pendingInviteCode, setPendingInviteCode } = useFamily();
+  const { session, user, loading, isRecovery } = useAuth();
+  const { family, pendingInviteCode, setPendingInviteCode } = useFamily();
   const segments: readonly string[] = useSegments();
   const router = useRouter();
   const [hasPendingShare, setHasPendingShare] = useState(false);
+
+  useEffect(() => {
+    syncAiChatSession(user?.id ?? null, family?.id ?? null);
+  }, [user?.id, family?.id]);
 
   useEffect(() => {
     void getInitialSharedImage().then((payload) => {

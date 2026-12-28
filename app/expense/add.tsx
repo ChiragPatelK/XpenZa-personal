@@ -71,6 +71,7 @@ export default function AddExpenseScreen() {
       try {
         const res = await addIncome({
           amount: paise / 100,
+          occurredAtIso,
           note: note.trim() || undefined,
           paymentMethod,
           isPrivate,

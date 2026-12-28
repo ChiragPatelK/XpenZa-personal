@@ -11,6 +11,9 @@ export interface HistoryFilters {
   typeFilter: ActivityTypeFilter;
   categoryId: string | null;
   privateOnly: boolean;
+  monthKey?: string | null;
+  memberId?: string | null;
+  budgetDrilldown?: boolean;
 }
 
 export interface DayGroup {
@@ -38,6 +41,19 @@ export function filterTransactions(
 
     if (filters.privateOnly && !item.is_private) {
       return false;
+    }
+
+    if (filters.monthKey && !getIstDateKey(item.occurred_at).startsWith(filters.monthKey)) {
+      return false;
+    }
+
+    if (filters.memberId && item.user_id !== filters.memberId) {
+      return false;
+    }
+
+    if (filters.budgetDrilldown) {
+      if (item.status === 'flagged' || item.is_private) return false;
+      if (item.type !== 'expense' && item.type !== 'refund') return false;
     }
 
     const masked = isMaskedPrivateEntry(item, currentUserId);

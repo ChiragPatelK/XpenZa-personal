@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Check } from 'lucide-react-native';
+import { Check, Eye, EyeOff } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { validatePassword } from '../../src/auth/validation';
 import { Button, Card, Input, Toast } from '../../src/components';
@@ -16,6 +16,7 @@ export default function ResetPasswordScreen() {
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
@@ -58,15 +59,24 @@ export default function ResetPasswordScreen() {
               placeholder="At least 6 characters"
               value={password}
               onChangeText={setPassword}
-              secureTextEntry
+              secureTextEntry={!showPass}
               autoCapitalize="none"
+              rightElement={
+                <Pressable onPress={() => setShowPass((p) => !p)}>
+                  {showPass ? (
+                    <EyeOff size={18} color={colors.textMuted} strokeWidth={2} />
+                  ) : (
+                    <Eye size={18} color={colors.textMuted} strokeWidth={2} />
+                  )}
+                </Pressable>
+              }
             />
             <Input
               label="Confirm password"
               placeholder="Re-enter password"
               value={confirm}
               onChangeText={setConfirm}
-              secureTextEntry
+              secureTextEntry={!showPass}
               autoCapitalize="none"
               error={error ?? undefined}
             />

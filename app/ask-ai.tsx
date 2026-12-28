@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Send, Sparkles } from 'lucide-react-native';
+import { ArrowLeft, Minimize2, Send, Sparkles } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { getIstMonthKey } from '../src/budgets/calculations';
 import { Button, Card, Chip, Input } from '../src/components';
@@ -35,7 +35,7 @@ export default function AskAiScreen() {
   const { user } = useAuth();
   const { expenses } = useExpenses();
 
-  const { messages, draft: question, asking } = useAiChatStore();
+  const { messages, draft: question, asking, returnToSheetOnClose } = useAiChatStore();
   const setQuestion = setAiChatDraft;
   const [summaryText, setSummaryText] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
@@ -104,9 +104,15 @@ export default function AskAiScreen() {
       >
         <View style={styles.headerRow}>
           <Button
-            label="Back"
+            label={returnToSheetOnClose ? 'Collapse' : 'Back'}
             variant="surface"
-            icon={<ArrowLeft size={18} color={colors.text} strokeWidth={2.5} />}
+            icon={
+              returnToSheetOnClose ? (
+                <Minimize2 size={18} color={colors.text} strokeWidth={2.5} />
+              ) : (
+                <ArrowLeft size={18} color={colors.text} strokeWidth={2.5} />
+              )
+            }
             onPress={() => router.back()}
           />
           <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
