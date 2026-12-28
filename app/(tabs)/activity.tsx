@@ -1,16 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { GitMerge, ListOrdered, Lock, Plus, X } from 'lucide-react-native';
+import { GitMerge, ListOrdered, Lock, Plus, SlidersHorizontal, X } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
-import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
+import { computeBudgetDashboard, getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
 import {
   Amount,
   BottomSheet,
   Button,
   Card,
+  CategoryIconBadge,
   Chip,
   EmptyState,
   Input,
@@ -22,11 +31,16 @@ import {
   ActivityTypeFilter,
   calculateTotalsPaise,
   filterTransactions,
+  getIstDateKey,
   getTransactionPresentation,
   isMaskedPrivateEntry,
 } from '../../src/expenses/history';
-import { formatIstDateTime } from '../../src/expenses/money';
+import { formatIstDateTime, parseAmountToPaise } from '../../src/expenses/money';
+import { useFamily } from '../../src/family/FamilyProvider';
 import { useTheme } from '../../src/theme/ThemeProvider';
+
+type DatePreset = 'all' | 'this_month' | 'last_month' | 'last_7_days' | 'custom';
+const PAYMENT_METHODS = ['UPI', 'Cash', 'Card', 'Bank'] as const;
 
 export default function ActivityTabScreen() {
   const params = useLocalSearchParams<{
@@ -34,24 +48,48 @@ export default function ActivityTabScreen() {
     monthKey?: string;
     memberId?: string;
     budgetDrilldown?: string;
+    splitOnly?: string;
   }>();
   const router = useRouter();
   const { theme } = useTheme();
-  const { colors, fonts, spacing } = theme;
+  const { colors, fonts, radii, spacing } = theme;
   const { user } = useAuth();
-  const { expenses, categories, loading, loadError, refreshExpenses, mergeTransactions, createCustomCategory } =
-    useExpenses();
+  const { members } = useFamily();
+  const {
+    expenses,
+    sharesByTxId,
+    categories,
+    loading,
+    loadError,
+    refreshExpenses,
+    mergeTransactions,
+    createCustomCategory,
+  } = useExpenses();
+  const { budgets } = useBudgets();
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
+  const [privateOnly, setPrivateOnly] = useState(false);
   const [showSpendMap, setShowSpendMap] = useState(false);
+
   const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
   const [monthKeyFilter, setMonthKeyFilter] = useState<string | null>(params.monthKey ?? null);
   const [memberIdFilter, setMemberIdFilter] = useState<string | null>(
     params.memberId ? params.memberId : null
   );
+  const [memberMatchMode, setMemberMatchMode] = useState<'owner' | 'paid_by' | 'has_share'>(
+    params.budgetDrilldown === '1' ? 'owner' : 'paid_by'
+  );
   const [budgetDrilldown, setBudgetDrilldown] = useState<boolean>(params.budgetDrilldown === '1');
-  const paramSignature = `${params.categoryId ?? ''}|${params.monthKey ?? ''}|${params.memberId ?? ''}|${params.budgetDrilldown ?? ''}`;
+  const [datePreset, setDatePreset] = useState<DatePreset>(params.monthKey ? 'custom' : 'all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string | null>(null);
+  const [minAmountText, setMinAmountText] = useState('');
+  const [maxAmountText, setMaxAmountText] = useState('');
+  const [splitOnly, setSplitOnly] = useState(params.splitOnly === '1');
+
+  const paramSignature = `${params.categoryId ?? ''}|${params.monthKey ?? ''}|${params.memberId ?? ''}|${params.budgetDrilldown ?? ''}|${params.splitOnly ?? ''}`;
   const [lastParamSig, setLastParamSig] = useState<string>(paramSignature);
 
   if (paramSignature !== lastParamSig) {
@@ -61,10 +99,11 @@ export default function ActivityTabScreen() {
     setMonthKeyFilter(params.monthKey ?? null);
     setMemberIdFilter(params.memberId ? params.memberId : null);
     setBudgetDrilldown(params.budgetDrilldown === '1');
+    setMemberMatchMode(params.budgetDrilldown === '1' ? 'owner' : 'paid_by');
+    setSplitOnly(params.splitOnly === '1');
   }
-  const [privateOnly, setPrivateOnly] = useState(false);
-  const { budgets } = useBudgets();
 
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [mergeMode, setMergeMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [merging, setMerging] = useState(false);
@@ -76,6 +115,35 @@ export default function ActivityTabScreen() {
     null
   );
 
+  const resolvedDateRange = useMemo(() => {
+    if (monthKeyFilter) {
+      return { monthKey: monthKeyFilter, from: null, to: null };
+    }
+    if (datePreset === 'this_month') {
+      return { monthKey: getIstMonthKey(), from: null, to: null };
+    }
+    if (datePreset === 'last_month') {
+      return { monthKey: getPreviousMonthKey(getIstMonthKey()), from: null, to: null };
+    }
+    if (datePreset === 'last_7_days') {
+      const now = new Date();
+      const from = getIstDateKey(new Date(now.getTime() - 6 * 86400000));
+      const to = getIstDateKey(now);
+      return { monthKey: null, from, to };
+    }
+    if (datePreset === 'custom') {
+      return {
+        monthKey: null,
+        from: dateFrom.trim() || null,
+        to: dateTo.trim() || null,
+      };
+    }
+    return { monthKey: null, from: null, to: null };
+  }, [monthKeyFilter, datePreset, dateFrom, dateTo]);
+
+  const minPaise = useMemo(() => parseAmountToPaise(minAmountText), [minAmountText]);
+  const maxPaise = useMemo(() => parseAmountToPaise(maxAmountText), [maxAmountText]);
+
   const filtered = useMemo(
     () =>
       filterTransactions(
@@ -85,13 +153,37 @@ export default function ActivityTabScreen() {
           typeFilter,
           categoryId,
           privateOnly,
-          monthKey: monthKeyFilter,
+          monthKey: resolvedDateRange.monthKey,
+          dateFrom: resolvedDateRange.from,
+          dateTo: resolvedDateRange.to,
           memberId: memberIdFilter,
+          memberMatchMode,
+          paymentMethod: paymentMethodFilter,
+          minPaise,
+          maxPaise,
+          splitOnly,
           budgetDrilldown,
         },
-        user?.id ?? null
+        user?.id ?? null,
+        sharesByTxId
       ),
-    [expenses, query, typeFilter, categoryId, privateOnly, monthKeyFilter, memberIdFilter, budgetDrilldown, user?.id]
+    [
+      expenses,
+      query,
+      typeFilter,
+      categoryId,
+      privateOnly,
+      resolvedDateRange,
+      memberIdFilter,
+      memberMatchMode,
+      paymentMethodFilter,
+      minPaise,
+      maxPaise,
+      splitOnly,
+      budgetDrilldown,
+      user?.id,
+      sharesByTxId,
+    ]
   );
 
   const { netExpensePaise, incomePaise } = useMemo(
@@ -111,6 +203,50 @@ export default function ActivityTabScreen() {
       }).treemap,
     [expenses, budgets, categories, user?.id]
   );
+
+  const activeAdvancedCount = useMemo(() => {
+    let count = 0;
+    if (categoryId) count++;
+    if (monthKeyFilter || datePreset !== 'all') count++;
+    if (paymentMethodFilter) count++;
+    if (minPaise !== null || maxPaise !== null) count++;
+    if (splitOnly) count++;
+    if (memberIdFilter && memberMatchMode === 'has_share') count++;
+    return count;
+  }, [
+    categoryId,
+    monthKeyFilter,
+    datePreset,
+    paymentMethodFilter,
+    minPaise,
+    maxPaise,
+    splitOnly,
+    memberIdFilter,
+    memberMatchMode,
+  ]);
+
+  const memberNameMap = useMemo(
+    () => new Map(members.map((m) => [m.user_id, m.profile_name])),
+    [members]
+  );
+
+  const clearAllFilters = () => {
+    setQuery('');
+    setTypeFilter('all');
+    setPrivateOnly(false);
+    setCategoryId(null);
+    setMonthKeyFilter(null);
+    setMemberIdFilter(null);
+    setMemberMatchMode('paid_by');
+    setBudgetDrilldown(false);
+    setDatePreset('all');
+    setDateFrom('');
+    setDateTo('');
+    setPaymentMethodFilter(null);
+    setMinAmountText('');
+    setMaxAmountText('');
+    setSplitOnly(false);
+  };
 
   const toggleMergeSelect = (id: string, ownerId: string) => {
     if (!user || ownerId !== user.id) {
@@ -164,288 +300,386 @@ export default function ActivityTabScreen() {
   const listHeader = (
     <View style={{ gap: spacing.md }}>
       <View style={styles.headerRow}>
-          <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
-            Activity
+        <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>
+          Activity
+        </Text>
+        <View style={styles.headerActions}>
+          <Pressable
+            testID="activity-filters-button"
+            onPress={() => setFilterSheetOpen(true)}
+            style={[
+              styles.filterBtn,
+              {
+                backgroundColor: activeAdvancedCount > 0 ? colors.softPrimary : colors.surface,
+                borderColor: activeAdvancedCount > 0 ? colors.primary : colors.border,
+                borderWidth: theme.borders.thin,
+                borderRadius: radii.md,
+              },
+            ]}
+          >
+            <SlidersHorizontal
+              size={16}
+              color={activeAdvancedCount > 0 ? colors.primary : colors.text}
+            />
+            <Text
+              style={[
+                styles.filterBtnText,
+                {
+                  color: activeAdvancedCount > 0 ? colors.primary : colors.text,
+                  fontFamily: fonts.semibold,
+                },
+              ]}
+            >
+              Filters{activeAdvancedCount > 0 ? ` (${activeAdvancedCount})` : ''}
+            </Text>
+          </Pressable>
+
+          <Button
+            label={mergeMode ? 'Cancel' : 'Merge'}
+            variant={mergeMode ? 'red' : 'surface'}
+            icon={
+              <GitMerge
+                size={16}
+                color={mergeMode ? colors.onAccent : colors.text}
+                strokeWidth={2.5}
+              />
+            }
+            onPress={() => {
+              setMergeMode((p) => !p);
+              setSelectedIds([]);
+            }}
+          />
+        </View>
+      </View>
+
+      {loadError ? (
+        <Card tone="red">
+          <Text style={[styles.bannerText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+            {loadError}
           </Text>
-          <View style={styles.headerActions}>
-            <Button
-              label={mergeMode ? 'Cancel merge' : 'Merge'}
-              variant={mergeMode ? 'red' : 'surface'}
-              icon={
-                <GitMerge
-                  size={18}
-                  color={mergeMode ? colors.onAccent : colors.text}
-                  strokeWidth={2.5}
-                />
-              }
+        </Card>
+      ) : null}
+
+      <Input
+        placeholder="Search by note, category, member, or amount…"
+        value={query}
+        onChangeText={setQuery}
+        returnKeyType="search"
+      />
+
+      {/* All | Expenses | Income | Private Segmented Control */}
+      <View
+        style={[
+          styles.segmentWrap,
+          { backgroundColor: colors.surfaceAlt, borderRadius: radii.md, padding: 3 },
+        ]}
+      >
+        {(
+          [
+            { key: 'all', label: 'All' },
+            { key: 'expense', label: 'Expenses' },
+            { key: 'income', label: 'Income' },
+            { key: 'private', label: 'Private' },
+          ] as const
+        ).map((seg) => {
+          const active =
+            seg.key === 'private'
+              ? privateOnly
+              : !privateOnly && typeFilter === seg.key;
+          return (
+            <Pressable
+              key={seg.key}
               onPress={() => {
-                setMergeMode((p) => !p);
-                setSelectedIds([]);
+                if (seg.key === 'private') {
+                  setPrivateOnly(true);
+                  setTypeFilter('all');
+                } else {
+                  setPrivateOnly(false);
+                  setTypeFilter(seg.key);
+                }
               }}
+              style={[
+                styles.segmentBtn,
+                {
+                  backgroundColor: active ? colors.surface : 'transparent',
+                  borderRadius: radii.sm,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.segmentText,
+                  {
+                    color: active ? colors.text : colors.textMuted,
+                    fontFamily: active ? fonts.bold : fonts.medium,
+                  },
+                ]}
+              >
+                {seg.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Horizontal Everyone | Member Filter Chips */}
+      {members.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.memberStrip}
+        >
+          <Pressable
+            onPress={() => setMemberIdFilter(null)}
+            style={[
+              styles.memberChip,
+              {
+                backgroundColor: !memberIdFilter ? colors.primary : colors.surface,
+                borderColor: !memberIdFilter ? colors.primary : colors.border,
+                borderWidth: theme.borders.thin,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.memberChipText,
+                {
+                  color: !memberIdFilter ? '#FFFFFF' : colors.text,
+                  fontFamily: !memberIdFilter ? fonts.bold : fonts.medium,
+                },
+              ]}
+            >
+              Everyone
+            </Text>
+          </Pressable>
+          {members.map((m) => {
+            const active = memberIdFilter === m.user_id;
+            const firstName = m.profile_name.split(' ')[0];
+            return (
+              <Pressable
+                key={m.user_id}
+                onPress={() => setMemberIdFilter(active ? null : m.user_id)}
+                style={[
+                  styles.memberChip,
+                  {
+                    backgroundColor: active ? colors.primary : colors.surface,
+                    borderColor: active ? colors.primary : colors.border,
+                    borderWidth: theme.borders.thin,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.memberAvatar,
+                    { backgroundColor: active ? 'rgba(255,255,255,0.22)' : colors.softPrimary },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.memberAvatarText,
+                      {
+                        color: active ? '#FFFFFF' : colors.primary,
+                        fontFamily: fonts.bold,
+                      },
+                    ]}
+                  >
+                    {m.profile_name.charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.memberChipText,
+                    {
+                      color: active ? '#FFFFFF' : colors.text,
+                      fontFamily: active ? fonts.bold : fonts.medium,
+                    },
+                  ]}
+                >
+                  {m.user_id === user?.id ? `${firstName} (You)` : firstName}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
+      {/* Active Contextual Filter Banner */}
+      {categoryId || monthKeyFilter || budgetDrilldown || splitOnly || paymentMethodFilter ? (
+        <Card tone="surface">
+          <View style={styles.contextRow}>
+            <View style={styles.contextChips}>
+              {categoryId ? (
+                <Chip
+                  label={categories.find((c) => c.id === categoryId)?.name ?? 'Category'}
+                  selected
+                  onPress={() => setCategoryId(null)}
+                  icon={<X size={12} color={colors.primary} />}
+                />
+              ) : null}
+              {monthKeyFilter ? (
+                <Chip
+                  label={monthKeyFilter}
+                  selected
+                  onPress={() => setMonthKeyFilter(null)}
+                  icon={<X size={12} color={colors.primary} />}
+                />
+              ) : null}
+              {splitOnly ? (
+                <Chip
+                  label="Split only"
+                  selected
+                  onPress={() => setSplitOnly(false)}
+                  icon={<X size={12} color={colors.primary} />}
+                />
+              ) : null}
+              {paymentMethodFilter ? (
+                <Chip
+                  label={paymentMethodFilter}
+                  selected
+                  onPress={() => setPaymentMethodFilter(null)}
+                  icon={<X size={12} color={colors.primary} />}
+                />
+              ) : null}
+              {budgetDrilldown ? (
+                <Chip
+                  label="Budget scope"
+                  selected
+                  onPress={() => setBudgetDrilldown(false)}
+                  icon={<X size={12} color={colors.primary} />}
+                />
+              ) : null}
+            </View>
+            <Pressable onPress={clearAllFilters}>
+              <Text style={[styles.clearText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                Clear all
+              </Text>
+            </Pressable>
+          </View>
+        </Card>
+      ) : null}
+
+      {/* Totals Summary Bar */}
+      <Card tone="surface">
+        <View style={styles.totalsRow}>
+          <View style={styles.totalCol}>
+            <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+              NET SPENT ({filtered.length})
+            </Text>
+            <Amount value={netExpensePaise / 100} size="lg" />
+          </View>
+          {incomePaise > 0 ? (
+            <>
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              <View style={styles.totalCol}>
+                <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                  HISTORICAL INCOME
+                </Text>
+                <Amount value={incomePaise / 100} size="lg" polarity="income" showSign />
+              </View>
+            </>
+          ) : null}
+        </View>
+      </Card>
+
+      <View style={styles.rowBetween}>
+        <Pressable
+          onPress={() => setShowSpendMap((s) => !s)}
+          style={styles.mapToggle}
+        >
+          <ListOrdered size={14} color={colors.primary} />
+          <Text style={[styles.clearText, { color: colors.primary, fontFamily: fonts.bold }]}>
+            {showSpendMap ? 'Hide spend map' : 'Show category spend map'}
+          </Text>
+        </Pressable>
+        <Pressable onPress={() => setCatSheetOpen(true)} style={styles.mapToggle}>
+          <Plus size={14} color={colors.primary} />
+          <Text style={[styles.clearText, { color: colors.primary, fontFamily: fonts.bold }]}>
+            New category
+          </Text>
+        </Pressable>
+      </View>
+
+      {showSpendMap && treemapBlocks.length > 0 ? (
+        <Card tone="surface">
+          <Treemap
+            blocks={treemapBlocks}
+            onSelectBlock={(b) => {
+              if (b.categoryId) {
+                setCategoryId(b.categoryId);
+                setShowSpendMap(false);
+              }
+            }}
+          />
+        </Card>
+      ) : null}
+
+      {mergeMode ? (
+        <Card tone="blue">
+          <View style={styles.rowBetween}>
+            <Text style={[styles.bannerText, { color: colors.onAccent, fontFamily: fonts.bold, flex: 1 }]}>
+              Select 2 of your entries to merge ({selectedIds.length}/2)
+            </Text>
+            <Button
+              label={merging ? 'Merging…' : 'Merge'}
+              variant="surface"
+              disabled={selectedIds.length !== 2 || merging}
+              loading={merging}
+              onPress={() => void handleMerge()}
             />
           </View>
-        </View>
+        </Card>
+      ) : null}
+    </View>
+  );
 
-        {loadError ? (
-          <Card tone="red">
-            <View style={styles.rowBetween}>
-              <Text style={[styles.mergeText, { color: colors.onAccent, fontFamily: fonts.medium, flex: 1 }]}>
-                {loadError}
-              </Text>
-              <Button label="Retry" variant="surface" onPress={() => void refreshExpenses()} />
-            </View>
-          </Card>
-        ) : null}
-
-        {toast ? (
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
+      {toast ? (
+        <View style={{ paddingHorizontal: spacing.lg }}>
           <Toast
             visible
             message={toast.message}
             tone={toast.tone}
             onDismiss={() => setToast(null)}
           />
-        ) : null}
-
-        <Input
-          placeholder="Search notes, categories, amounts..."
-          value={query}
-          onChangeText={setQuery}
-          testID="activity-search-input"
-          rightElement={
-            query.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear search"
-                onPress={() => setQuery('')}
-              >
-                <X size={18} color={colors.textMuted} strokeWidth={2} />
-              </Pressable>
-            ) : undefined
-          }
-        />
-
-        <View style={styles.wrapRow}>
-          {(['all', 'expense', 'income'] as const).map((t) => (
-            <Chip
-              key={t}
-              label={t === 'all' ? 'All' : t === 'expense' ? 'Expenses' : 'Income'}
-              tone="yellow"
-              selected={!showSpendMap && typeFilter === t}
-              onPress={() => {
-                setShowSpendMap(false);
-                setTypeFilter(t);
-              }}
-            />
-          ))}
-          <Chip
-            label="Spend map"
-            tone="green"
-            selected={showSpendMap}
-            onPress={() => setShowSpendMap(true)}
-          />
-          <Chip
-            label="Private"
-            tone="pink"
-            selected={privateOnly}
-            icon={
-              <Lock
-                size={15}
-                color={privateOnly ? colors.onAccent : colors.text}
-                strokeWidth={2.5}
-              />
-            }
-            onPress={() => {
-              setShowSpendMap(false);
-              setPrivateOnly((p) => !p);
-            }}
-          />
         </View>
+      ) : null}
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={styles.catRow}>
-            <Chip
-              label="All categories"
-              tone="blue"
-              selected={categoryId === null}
-              onPress={() => setCategoryId(null)}
-            />
-            {categories.map((cat) => (
-              <Chip
-                key={cat.id}
-                label={cat.name}
-                tone="blue"
-                selected={categoryId === cat.id}
-                onPress={() => setCategoryId(categoryId === cat.id ? null : cat.id)}
-              />
-            ))}
-            <Chip
-              label="+ Category"
-              tone="green"
-              selected
-              icon={<Plus size={15} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={() => setCatSheetOpen(true)}
-            />
-          </View>
-        </ScrollView>
-
-        {monthKeyFilter || memberIdFilter || budgetDrilldown ? (
-          <View style={styles.wrapRow}>
-            {monthKeyFilter ? (
-              <Chip
-                label={`Month: ${monthKeyFilter} ×`}
-                tone="yellow"
-                selected
-                onPress={() => setMonthKeyFilter(null)}
-              />
-            ) : null}
-            {memberIdFilter ? (
-              <Chip
-                label="Member scope ×"
-                tone="pink"
-                selected
-                onPress={() => setMemberIdFilter(null)}
-              />
-            ) : null}
-            {budgetDrilldown ? (
-              <Chip
-                label="Excludes private & flagged ×"
-                tone="blue"
-                selected
-                onPress={() => setBudgetDrilldown(false)}
-              />
-            ) : null}
-            <Chip
-              label="Clear all"
-              tone="red"
-              onPress={() => {
-                setCategoryId(null);
-                setMonthKeyFilter(null);
-                setMemberIdFilter(null);
-                setBudgetDrilldown(false);
-                setPrivateOnly(false);
-                setTypeFilter('all');
-                setQuery('');
-              }}
-            />
-          </View>
-        ) : null}
-
-        <Card tone="surface">
-          <View style={styles.rowBetween}>
-            <View>
-              <Text style={[styles.subText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                Filtered net spend ({filtered.length} entries)
-              </Text>
-              <Amount value={netExpensePaise / 100} size="lg" polarity="expense" showSign />
-            </View>
-            {incomePaise > 0 ? (
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={[styles.subText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                  Income
-                </Text>
-                <Amount value={incomePaise / 100} size="md" polarity="income" showSign />
-              </View>
-            ) : null}
-          </View>
-        </Card>
-
-        {mergeMode ? (() => {
-          const keepTx = selectedIds[0] ? expenses.find((e) => e.id === selectedIds[0]) : null;
-          const mergeTx = selectedIds[1] ? expenses.find((e) => e.id === selectedIds[1]) : null;
-          return (
-            <Card tone="blue">
-              <View style={{ gap: spacing.sm }}>
-                <Text style={[styles.mergeText, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-                  Duplicate consolidation ({selectedIds.length}/2 selected) — kept entry retains its amount.
-                </Text>
-                {keepTx ? (
-                  <Text style={[styles.subText, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-                    Keep: ₹{keepTx.amount} · {keepTx.category_name ?? 'Other'} ({formatIstDateTime(keepTx.occurred_at)})
-                  </Text>
-                ) : null}
-                {mergeTx ? (
-                  <Text style={[styles.subText, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-                    Consolidate duplicate: ₹{mergeTx.amount} · {mergeTx.category_name ?? 'Other'} ({formatIstDateTime(mergeTx.occurred_at)})
-                  </Text>
-                ) : null}
-                {selectedIds.length === 2 ? (
-                  <Button
-                    label="Confirm duplicate merge"
-                    variant="primary"
-                    fullWidth
-                    loading={merging}
-                    onPress={handleMerge}
-                  />
-                ) : null}
-              </View>
-            </Card>
-          );
-        })() : null}
-
-        {showSpendMap ? (
-          treemapBlocks.length === 0 ? (
-            <EmptyState
-              icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
-              title="No spend this month"
-              description="Add expenses to see your category spend map."
-            />
-          ) : (
-            <View style={{ gap: spacing.sm }}>
-              <Text style={[styles.subText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                This month&apos;s spend treemap · Tap a block to open its entries
-              </Text>
-              <Treemap
-                blocks={treemapBlocks}
-                onSelectBlock={(block) => {
-                  setShowSpendMap(false);
-                  setTypeFilter('expense');
-                  if (block.isPrivateGroup) {
-                    setCategoryId(null);
-                    setPrivateOnly(true);
-                  } else {
-                    setPrivateOnly(false);
-                    setCategoryId(block.categoryId);
-                  }
-                }}
-              />
-            </View>
-          )
-        ) : null}
-    </View>
-  );
-
-  return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <FlatList
-        data={showSpendMap ? [] : filtered}
+        data={filtered}
         keyExtractor={(item) => item.id}
-        keyboardShouldPersistTaps="handled"
-        initialNumToRender={15}
-        maxToRenderPerBatch={15}
-        windowSize={7}
-        removeClippedSubviews
+        ListHeaderComponent={listHeader}
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={() => void refreshExpenses()} />
         }
-        contentContainerStyle={[
-          styles.scroll,
-          { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
-        ]}
-        ListHeaderComponent={listHeader}
+        contentContainerStyle={{
+          padding: spacing.lg,
+          gap: spacing.sm,
+          paddingBottom: 110,
+        }}
         ListEmptyComponent={
-          showSpendMap ? undefined : (
-            <EmptyState
-              icon={<ListOrdered size={24} color={colors.onAccent} strokeWidth={2.5} />}
-              title="No matching entries"
-              description="Try clearing your search or filters, or tap + to add an expense."
-              actionLabel="Add expense"
-              onAction={() => router.push('/expense/add')}
-            />
-          )
+          <EmptyState
+            title="No matching entries"
+            description="Try clearing a filter or adding a new expense."
+            actionLabel={activeAdvancedCount > 0 || query ? 'Clear filters' : 'Add expense'}
+            onAction={() => {
+              if (activeAdvancedCount > 0 || query) clearAllFilters();
+              else router.push('/expense/add');
+            }}
+          />
         }
-        renderItem={({ item, index }) => {
+        renderItem={({ item }) => {
           const masked = isMaskedPrivateEntry(item, user?.id ?? null);
+          const pres = getTransactionPresentation(item);
           const isSelected = selectedIds.includes(item.id);
+          const payerId = item.paid_by ?? item.user_id;
+          const payerName =
+            payerId === user?.id ? 'You' : memberNameMap.get(payerId) ?? item.owner_name;
+          const isSplit = item.split_method && item.split_method !== 'none';
+          const rowTitle = masked
+            ? `${item.owner_name} · Private`
+            : item.note?.trim() || item.category_name || 'Expense';
+
           return (
             <Pressable
               onPress={() => {
@@ -456,94 +690,239 @@ export default function ActivityTabScreen() {
                 }
               }}
               style={[
-                styles.timelineRow,
+                styles.txCard,
                 {
-                  backgroundColor: isSelected ? colors.yellow : colors.surface,
-                  borderTopWidth: index === 0 ? 1 : 0,
-                  borderBottomWidth: 1,
-                  borderColor: colors.border,
-                  paddingHorizontal: spacing.lg,
-                  paddingVertical: spacing.md,
+                  backgroundColor: isSelected ? colors.softPrimary : colors.surface,
+                  borderColor: isSelected ? colors.primary : colors.border,
+                  borderWidth: theme.borders.thin,
+                  borderRadius: radii.lg,
                 },
               ]}
             >
-              <View style={styles.rowBetween}>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.titleRow}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.catText,
-                        {
-                          color: isSelected ? '#171717' : colors.text,
-                          fontFamily: fonts.bold,
-                        },
-                      ]}
-                    >
-                      {masked
-                        ? 'Private expense'
-                        : !masked && item.note
-                          ? item.note
-                          : (item.category_name ?? 'Uncategorised')}
-                    </Text>
-                    {item.is_private ? (
-                      <Lock
-                        size={14}
-                        color={isSelected ? '#171717' : colors.textMuted}
-                        strokeWidth={2}
-                      />
-                    ) : null}
+              <View style={styles.txLeft}>
+                {masked ? (
+                  <View style={[styles.privateBadge, { backgroundColor: colors.surfaceAlt }]}>
+                    <Lock size={16} color={colors.textMuted} />
                   </View>
+                ) : (
+                  <CategoryIconBadge categoryName={item.category_name} />
+                )}
+                <View style={{ flex: 1 }}>
                   <Text
+                    style={[styles.txTitle, { color: colors.text, fontFamily: fonts.semibold }]}
                     numberOfLines={1}
-                    style={[
-                      styles.subText,
-                      {
-                        color: isSelected ? '#171717' : colors.textMuted,
-                        fontFamily: fonts.regular,
-                      },
-                    ]}
                   >
-                    {masked ? item.owner_name : `${item.category_name ?? 'Other'} · ${item.owner_name}`} · {formatIstDateTime(item.occurred_at)}
+                    {rowTitle}
+                  </Text>
+                  <Text
+                    style={[styles.txSub, { color: colors.textMuted, fontFamily: fonts.medium }]}
+                    numberOfLines={1}
+                  >
+                    {masked ? 'Private' : `Paid by ${payerName}`}
+                    {isSplit ? ' · Split' : ''}
                     {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
+                    {' · '}
+                    {formatIstDateTime(item.occurred_at)}
                   </Text>
                 </View>
-                {(() => {
-                  const pres = getTransactionPresentation(item);
-                  return (
-                    <Amount
-                      value={item.amount}
-                      size="md"
-                      polarity={pres.polarity}
-                      showSign={pres.showSign}
-                      onAccentBackground={false}
-                    />
-                  );
-                })()}
               </View>
+              <Amount
+                value={Number(item.amount)}
+                size="md"
+                polarity={pres.polarity}
+                showSign={pres.showSign}
+              />
             </Pressable>
           );
         }}
       />
 
+      {/* Advanced Filters BottomSheet */}
+      <BottomSheet
+        visible={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        title="Filter activity"
+      >
+        <ScrollView style={{ maxHeight: 460 }}>
+          <View style={{ gap: spacing.md, paddingBottom: spacing.md }}>
+            <View style={{ gap: spacing.xs }}>
+              <Text style={[styles.sheetLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                DATE RANGE
+              </Text>
+              <View style={styles.chipWrap}>
+                {(
+                  [
+                    { key: 'all', label: 'All time' },
+                    { key: 'this_month', label: 'This month' },
+                    { key: 'last_month', label: 'Last month' },
+                    { key: 'last_7_days', label: 'Last 7 days' },
+                    { key: 'custom', label: 'Custom' },
+                  ] as const
+                ).map((p) => (
+                  <Chip
+                    key={p.key}
+                    label={p.label}
+                    selected={!monthKeyFilter && datePreset === p.key}
+                    onPress={() => {
+                      setMonthKeyFilter(null);
+                      setDatePreset(p.key);
+                    }}
+                  />
+                ))}
+              </View>
+              {datePreset === 'custom' ? (
+                <View style={styles.twoCol}>
+                  <View style={{ flex: 1 }}>
+                    <Input
+                      label="From (YYYY-MM-DD)"
+                      placeholder="2026-12-01"
+                      value={dateFrom}
+                      onChangeText={setDateFrom}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Input
+                      label="To (YYYY-MM-DD)"
+                      placeholder="2026-12-31"
+                      value={dateTo}
+                      onChangeText={setDateTo}
+                    />
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {memberIdFilter ? (
+              <View style={{ gap: spacing.xs }}>
+                <Text style={[styles.sheetLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                  MEMBER MATCH BY
+                </Text>
+                <View style={styles.chipWrap}>
+                  <Chip
+                    label="Paid by"
+                    selected={memberMatchMode === 'paid_by'}
+                    onPress={() => setMemberMatchMode('paid_by')}
+                  />
+                  <Chip
+                    label="Has a share"
+                    selected={memberMatchMode === 'has_share'}
+                    onPress={() => setMemberMatchMode('has_share')}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            <View style={{ gap: spacing.xs }}>
+              <Text style={[styles.sheetLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                CATEGORY
+              </Text>
+              <View style={styles.chipWrap}>
+                <Chip
+                  label="All"
+                  selected={!categoryId}
+                  onPress={() => setCategoryId(null)}
+                />
+                {categories.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={c.name}
+                    selected={categoryId === c.id}
+                    onPress={() => setCategoryId(categoryId === c.id ? null : c.id)}
+                  />
+                ))}
+              </View>
+            </View>
+
+            <View style={{ gap: spacing.xs }}>
+              <Text style={[styles.sheetLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                PAYMENT METHOD
+              </Text>
+              <View style={styles.chipWrap}>
+                <Chip
+                  label="All"
+                  selected={!paymentMethodFilter}
+                  onPress={() => setPaymentMethodFilter(null)}
+                />
+                {PAYMENT_METHODS.map((pm) => (
+                  <Chip
+                    key={pm}
+                    label={pm}
+                    selected={paymentMethodFilter === pm}
+                    onPress={() => setPaymentMethodFilter(paymentMethodFilter === pm ? null : pm)}
+                  />
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={{ flex: 1 }}>
+                <Input
+                  label="Min ₹"
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  value={minAmountText}
+                  onChangeText={setMinAmountText}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Input
+                  label="Max ₹"
+                  keyboardType="decimal-pad"
+                  placeholder="50000"
+                  value={maxAmountText}
+                  onChangeText={setMaxAmountText}
+                />
+              </View>
+            </View>
+
+            <View style={styles.chipWrap}>
+              <Chip
+                label="Split expenses only"
+                selected={splitOnly}
+                onPress={() => setSplitOnly((v) => !v)}
+              />
+            </View>
+
+            <View style={styles.twoCol}>
+              <Button
+                label="Reset"
+                variant="surface"
+                onPress={() => {
+                  clearAllFilters();
+                  setFilterSheetOpen(false);
+                }}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label="Apply"
+                variant="primary"
+                onPress={() => setFilterSheetOpen(false)}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </ScrollView>
+      </BottomSheet>
+
+      {/* New Custom Category BottomSheet */}
       <BottomSheet
         visible={catSheetOpen}
-        title="Add custom category"
         onClose={() => setCatSheetOpen(false)}
+        title="New custom category"
       >
         <View style={{ gap: spacing.md }}>
           <Input
             label="Category name"
-            placeholder="e.g. Pets, Gym, Gifts"
+            placeholder="e.g. Tuition, Pet Care"
             value={newCategoryName}
             onChangeText={setNewCategoryName}
           />
           <Button
-            label="Create category"
+            label={savingCat ? 'Saving…' : 'Create category'}
             variant="primary"
-            fullWidth
             loading={savingCat}
-            onPress={handleCreateCategory}
+            disabled={savingCat}
+            onPress={() => void handleCreateCategory()}
           />
         </View>
       </BottomSheet>
@@ -553,17 +932,66 @@ export default function ActivityTabScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  scroll: { flexGrow: 1 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  title: { fontSize: 28, lineHeight: 34, letterSpacing: -0.6 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontSize: 28 },
-  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  catRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  catText: { fontSize: 16 },
-  subText: { fontSize: 13, marginTop: 2 },
-  noteText: { fontSize: 13, marginTop: 2 },
-  mergeText: { fontSize: 14 },
-  timelineRow: {},
+  filterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  filterBtnText: { fontSize: 13 },
+  bannerText: { fontSize: 13 },
+  segmentWrap: { flexDirection: 'row', gap: 4 },
+  segmentBtn: { flex: 1, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
+  segmentText: { fontSize: 13 },
+  memberStrip: { gap: 8, paddingVertical: 2 },
+  memberChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  memberAvatar: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: { fontSize: 11 },
+  memberChipText: { fontSize: 13 },
+  contextRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  contextChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
+  clearText: { fontSize: 13 },
+  totalsRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  totalCol: { flex: 1, gap: 2 },
+  totalLabel: { fontSize: 11, letterSpacing: 0.5 },
+  divider: { width: 1, height: 34 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  mapToggle: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  txCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    gap: 10,
+  },
+  txLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  privateBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  txTitle: { fontSize: 15 },
+  txSub: { fontSize: 12, marginTop: 2 },
+  sheetLabel: { fontSize: 11, letterSpacing: 0.6 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  twoCol: { flexDirection: 'row', gap: 10 },
 });

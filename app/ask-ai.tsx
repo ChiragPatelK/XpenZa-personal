@@ -24,8 +24,8 @@ import type { BillReminder } from '../src/types/database';
 const SAMPLE_PROMPTS = [
   'How much did we spend this month?',
   'Is mahine Food pe kitna kharcha hua?',
+  'Who paid the most this month?',
   'What are my upcoming bills?',
-  'Show my loan balance',
 ];
 
 export default function AskAiScreen() {

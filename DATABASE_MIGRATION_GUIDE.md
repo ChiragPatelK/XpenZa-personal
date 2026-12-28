@@ -15,3 +15,5 @@
 - `supabase/migrations/0025_refund_and_merge_invariants.sql`: Enforces refund/expense/delete/restore invariants, deterministic `FOR UPDATE` locking, and `original_refund_of_id` restoration in `split_transaction`.
 - `supabase/migrations/0026_bill_scan_idempotency.sql`: Makes `save_bill_scan` idempotent for `documents` and `bill_items` per `p_batch_client_id`.
 - `supabase/migrations/0027_atomic_budget_upsert.sql`: Adds atomic `upsert_budget` RPC with advisory locking and budget alert evaluation.
+- `supabase/migrations/0028_fix_bill_scan_doc_lookup.sql`: Fixes deterministic UUID lookup in `save_bill_scan` replacing `max(uuid)`.
+- `supabase/migrations/0029_family_expense_splitting.sql`: Adds `paid_by` and `split_method` on `transactions`, creates `public.transaction_shares` with RLS, and adds atomic/idempotent `save_shared_expense` RPC.

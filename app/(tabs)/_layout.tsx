@@ -56,10 +56,6 @@ export default function TabsLayout() {
       router.push('/expense/add');
       return;
     }
-    if (action === 'income') {
-      router.push('/expense/add?mode=income');
-      return;
-    }
     if (action === 'text') {
       router.push('/expense/text');
       return;

@@ -15,6 +15,7 @@ import {
 import { useFamily } from '../family/FamilyProvider';
 import { supabase } from '../lib/supabase';
 import type { Capture, Category, QuickTemplate, Transaction, Vendor, VendorRule } from '../types/database';
+import type { ShareAllocation } from './financialEngine';
 import { generateClientUuid, paiseToAmountString } from './money';
 
 export interface ExpenseListItem extends Transaction {
@@ -31,6 +32,9 @@ export interface SaveExpenseInput {
   note?: string;
   isPrivate: boolean;
   receiptUri?: string | null;
+  payerId?: string;
+  splitMethod?: 'none' | 'equal' | 'custom';
+  shares?: ShareAllocation[];
 }
 
 export interface SaveExpenseResult {
@@ -41,6 +45,7 @@ export interface SaveExpenseResult {
 
 interface ExpensesContextValue {
   expenses: ExpenseListItem[];
+  sharesByTxId: Map<string, ShareAllocation[]>;
   categories: Category[];
   vendors: Vendor[];
   vendorRules: VendorRule[];
@@ -130,6 +135,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   const { family, members } = useFamily();
 
   const [rawTransactions, setRawTransactions] = useState<Transaction[]>([]);
+  const [rawShares, setRawShares] = useState<{ transaction_id: string; user_id: string; share_amount: number }[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [vendorRules, setVendorRules] = useState<VendorRule[]>([]);
@@ -144,6 +150,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     const seq = ++refreshSeqRef.current;
     if (!user) {
       setRawTransactions([]);
+      setRawShares([]);
       setOfflineQueue([]);
       setCategories([]);
       setVendors([]);
@@ -166,7 +173,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
 
     setLoading(true);
     try {
-      const [catRes, vRes, vrRes, tplRes, txRes] = await Promise.all([
+      const [catRes, vRes, vrRes, tplRes, txRes, sharesRes] = await Promise.all([
         supabase.from('categories').select('*').order('name', { ascending: true }),
         supabase.from('vendors').select('*').order('name', { ascending: true }),
         family
@@ -180,6 +187,9 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
         family
           ? supabase.rpc('visible_transactions')
           : Promise.resolve({ data: [] as Transaction[], error: null }),
+        family
+          ? supabase.from('transaction_shares').select('transaction_id, user_id, share_amount')
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       if (seq !== refreshSeqRef.current) return;
@@ -194,6 +204,11 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       if (vRes.data) setVendors(vRes.data as Vendor[]);
       if (vrRes.data) setVendorRules(vrRes.data as VendorRule[]);
       if (tplRes.data) setTemplates(tplRes.data as QuickTemplate[]);
+      if (sharesRes && !sharesRes.error && sharesRes.data) {
+        setRawShares(sharesRes.data as { transaction_id: string; user_id: string; share_amount: number }[]);
+      } else {
+        setRawShares([]);
+      }
 
       const activeTxs = ((txRes.data as Transaction[] | null) ?? [])
         .filter((t) => !t.deleted_at)
@@ -237,6 +252,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       is_private: q.isPrivate,
       status: 'pending_sync',
       refund_of_id: null,
+      paid_by: q.splitPayload?.payerId ?? q.userId,
+      split_method: q.splitPayload?.splitMethod ?? 'none',
       deleted_at: null,
       created_at: q.queuedAt,
       category_name: catMap.get(q.categoryId) ?? 'Other',
@@ -253,24 +270,71 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     return [...pendingItems, ...syncedItems];
   }, [rawTransactions, offlineQueue, categories, members, user?.id]);
 
+  const sharesByTxId = useMemo(() => {
+    const map = new Map<string, ShareAllocation[]>();
+    for (const row of rawShares) {
+      const list = map.get(row.transaction_id) ?? [];
+      list.push({
+        userId: row.user_id,
+        sharePaise: Math.round(Number(row.share_amount) * 100),
+      });
+      map.set(row.transaction_id, list);
+    }
+    for (const q of offlineQueue) {
+      if (q.splitPayload?.shares?.length) {
+        map.set(q.clientId, q.splitPayload.shares);
+      }
+    }
+    return map;
+  }, [rawShares, offlineQueue]);
+
   const addExpense = useCallback(
     async (input: SaveExpenseInput): Promise<SaveExpenseResult> => {
       if (!user) return { id: null, error: 'Not signed in' };
+      const isSplit = Boolean(
+        !input.isPrivate &&
+          input.splitMethod &&
+          input.splitMethod !== 'none' &&
+          input.shares &&
+          input.shares.length >= 2
+      );
+      const splitPayload = isSplit
+        ? {
+            payerId: input.payerId || user.id,
+            splitMethod: input.splitMethod as 'equal' | 'custom',
+            shares: input.shares!,
+          }
+        : null;
       try {
         const amountStr = paiseToAmountString(input.amountPaise);
-        const { data, error } = await supabase.rpc('save_manual_expense', {
-          p_client_id: input.clientId || generateClientUuid(),
-          p_amount: amountStr,
-          p_category_id: input.categoryId,
-          p_occurred_at: input.occurredAtIso,
-          p_payment_method: input.paymentMethod ?? null,
-          p_note: input.note ?? null,
-          p_is_private: input.isPrivate,
-        });
+        const clientId = input.clientId || generateClientUuid();
+        const { data, error } = isSplit
+          ? await supabase.rpc('save_shared_expense', {
+              p_client_id: clientId,
+              p_amount: amountStr,
+              p_category_id: input.categoryId,
+              p_occurred_at: input.occurredAtIso,
+              p_payment_method: input.paymentMethod ?? null,
+              p_note: input.note ?? null,
+              p_paid_by: splitPayload!.payerId,
+              p_split_method: splitPayload!.splitMethod,
+              p_shares: splitPayload!.shares.map((s) => ({
+                user_id: s.userId,
+                share_amount: paiseToAmountString(s.sharePaise),
+              })),
+            })
+          : await supabase.rpc('save_manual_expense', {
+              p_client_id: clientId,
+              p_amount: amountStr,
+              p_category_id: input.categoryId,
+              p_occurred_at: input.occurredAtIso,
+              p_payment_method: input.paymentMethod ?? null,
+              p_note: input.note ?? null,
+              p_is_private: input.isPrivate,
+            });
 
         if (error || !data) {
           if (error && isNetworkOfflineError(error) && family) {
-            const clientId = input.clientId || generateClientUuid();
             const nextQueue = await enqueueOfflineExpense({
               clientId,
               userId: user.id,
@@ -282,6 +346,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
               note: input.note,
               isPrivate: input.isPrivate,
               receiptUri: input.receiptUri ?? null,
+              splitPayload,
               queuedAt: new Date().toISOString(),
             });
             setOfflineQueue(nextQueue);
@@ -345,6 +410,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
             note: input.note,
             isPrivate: input.isPrivate,
             receiptUri: input.receiptUri ?? null,
+            splitPayload,
             queuedAt: new Date().toISOString(),
           });
           setOfflineQueue(nextQueue);
@@ -876,6 +942,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<ExpensesContextValue>(
     () => ({
       expenses,
+      sharesByTxId,
       categories,
       vendors,
       vendorRules,
@@ -907,6 +974,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       expenses,
+      sharesByTxId,
       categories,
       vendors,
       vendorRules,

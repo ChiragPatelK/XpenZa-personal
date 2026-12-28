@@ -9,6 +9,12 @@ const DB_NAME = 'xpenza_offline_v2.db';
 
 export type OfflineSyncStatus = 'pending' | 'failed';
 
+export interface OfflineSplitPayload {
+  payerId: string;
+  splitMethod: 'equal' | 'custom';
+  shares: { userId: string; sharePaise: number }[];
+}
+
 export interface QueuedOfflineExpense {
   clientId: string;
   userId: string;
@@ -20,6 +26,7 @@ export interface QueuedOfflineExpense {
   note?: string;
   isPrivate: boolean;
   receiptUri?: string | null;
+  splitPayload?: OfflineSplitPayload | null;
   txSynced?: boolean;
   serverTxId?: string | null;
   syncStatus: OfflineSyncStatus;
@@ -104,6 +111,11 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
       } catch {
         // Column already exists
       }
+      try {
+        await db.execAsync('ALTER TABLE offline_expenses ADD COLUMN split_payload TEXT;');
+      } catch {
+        // Column already exists
+      }
 
       // One-time migration from legacy SecureStore JSON array
       try {
@@ -150,6 +162,14 @@ async function getDb(): Promise<SQLite.SQLiteDatabase> {
 }
 
 function mapRow(r: Record<string, unknown>): QueuedOfflineExpense {
+  let splitPayload: OfflineSplitPayload | null = null;
+  if (typeof r.split_payload === 'string' && r.split_payload.length > 0) {
+    try {
+      splitPayload = JSON.parse(r.split_payload) as OfflineSplitPayload;
+    } catch {
+      splitPayload = null;
+    }
+  }
   return {
     clientId: String(r.client_id),
     userId: String(r.user_id),
@@ -161,6 +181,7 @@ function mapRow(r: Record<string, unknown>): QueuedOfflineExpense {
     note: typeof r.note === 'string' ? r.note : undefined,
     isPrivate: Number(r.is_private) === 1,
     receiptUri: typeof r.receipt_uri === 'string' ? r.receipt_uri : null,
+    splitPayload,
     txSynced: Number(r.tx_synced ?? 0) === 1,
     serverTxId: typeof r.server_tx_id === 'string' ? r.server_tx_id : null,
     syncStatus: r.sync_status === 'failed' ? 'failed' : 'pending',
@@ -230,6 +251,7 @@ export async function enqueueOfflineExpense(item: {
   note?: string;
   isPrivate: boolean;
   receiptUri?: string | null;
+  splitPayload?: OfflineSplitPayload | null;
   queuedAt: string;
 }): Promise<QueuedOfflineExpense[]> {
   const durableReceipt = await persistDurableReceipt(item.clientId, item.receiptUri);
@@ -239,8 +261,8 @@ export async function enqueueOfflineExpense(item: {
       `INSERT OR IGNORE INTO offline_expenses (
         client_id, user_id, family_id, amount_paise, category_id,
         occurred_at_iso, payment_method, note, is_private, receipt_uri,
-        sync_status, retry_count, next_retry_at, last_error, queued_at, tx_synced, server_tx_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, 0, NULL)`,
+        sync_status, retry_count, next_retry_at, last_error, queued_at, tx_synced, server_tx_id, split_payload
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, NULL, NULL, ?, 0, NULL, ?)`,
       [
         item.clientId,
         item.userId,
@@ -253,6 +275,7 @@ export async function enqueueOfflineExpense(item: {
         item.isPrivate ? 1 : 0,
         durableReceipt,
         item.queuedAt,
+        item.splitPayload ? JSON.stringify(item.splitPayload) : null,
       ]
     );
     return getOfflineQueue(item.userId, item.familyId);
@@ -330,15 +353,36 @@ export async function flushOfflineQueue(
         let serverTxId = item.txSynced ? item.serverTxId ?? null : null;
 
         if (!serverTxId) {
-          const { data, error } = await supabase.rpc('save_manual_expense', {
-            p_client_id: item.clientId,
-            p_amount: paiseToAmountString(item.amountPaise),
-            p_category_id: item.categoryId,
-            p_occurred_at: item.occurredAtIso,
-            p_payment_method: item.paymentMethod ?? null,
-            p_note: item.note ?? null,
-            p_is_private: item.isPrivate,
-          });
+          const isSplit = Boolean(
+            item.splitPayload &&
+              item.splitPayload.shares &&
+              item.splitPayload.shares.length >= 2 &&
+              !item.isPrivate
+          );
+          const { data, error } = isSplit
+            ? await supabase.rpc('save_shared_expense', {
+                p_client_id: item.clientId,
+                p_amount: paiseToAmountString(item.amountPaise),
+                p_category_id: item.categoryId,
+                p_occurred_at: item.occurredAtIso,
+                p_payment_method: item.paymentMethod ?? null,
+                p_note: item.note ?? null,
+                p_paid_by: item.splitPayload!.payerId,
+                p_split_method: item.splitPayload!.splitMethod,
+                p_shares: item.splitPayload!.shares.map((s) => ({
+                  user_id: s.userId,
+                  share_amount: paiseToAmountString(s.sharePaise),
+                })),
+              })
+            : await supabase.rpc('save_manual_expense', {
+                p_client_id: item.clientId,
+                p_amount: paiseToAmountString(item.amountPaise),
+                p_category_id: item.categoryId,
+                p_occurred_at: item.occurredAtIso,
+                p_payment_method: item.paymentMethod ?? null,
+                p_note: item.note ?? null,
+                p_is_private: item.isPrivate,
+              });
 
           if (error || !data) {
             if (error && !isNetworkOfflineError(error)) {

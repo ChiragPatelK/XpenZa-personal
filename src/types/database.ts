@@ -78,6 +78,8 @@ export interface Transaction {
   status: TransactionStatus;
   refund_of_id: string | null;
   merged_into_id?: string | null;
+  paid_by?: string | null;
+  split_method?: 'none' | 'equal' | 'custom' | null;
   deleted_at: string | null;
   created_at: string;
   is_demo?: boolean;

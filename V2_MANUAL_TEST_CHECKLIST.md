@@ -1,9 +1,25 @@
-# XpenZa V2 — Manual Test Checklist
+# XpenZa V2 Manual Test Checklist
 
-1. **Auth & Onboarding:** Email/password login, password visibility toggle, Google OAuth, forgot/reset password, family-only Create or Join (`private_by_default` vs `everyone_sees_all`), invite deep link confirmation.
-2. **AI Privacy & Continuity:** Ask a question in `AskAISheet`, expand to `/ask-ai`, collapse back to `AskAISheet`, dismiss. Log out and sign in as another user — verify zero leaked messages or drafts.
-3. **Home & WalletStack:** Verify primary teal card shows current month family spending & month-over-month comparison; expand/collapse secondary budget & upcoming bills cards; verify daily spending summary & attention queue.
-4. **Add Expense & Income:** Open `+` -> `Add expense` (3 taps: amount -> category -> Save); switch to `Income`, pick a past date (yesterday / last month), save, and verify it appears under the selected historical month.
-5. **Budget Drill-Down:** Switch Budget to previous month, tap a category jar, verify Activity opens with `Category`, `Month`, and `Excludes private & flagged` chips; remove individual chips or `Clear all`.
-6. **Capture Methods:** Test Text (EN/HI/Hinglish), Bill Scan (camera/gallery + retry), Screenshot share, Bank SMS sync (resumable cursor), and Statement import (encrypted PDF + wrong password recovery).
-7. **Offline & Account Deletion:** Save an expense with receipt offline, restart app, reconnect, verify transaction + receipt sync without duplicates; test `Delete my account` blocks with open loans and anonymizes to `"Deleted Member"` when eligible.
+## Pre-Requisites
+- Run `supabase/migrations/0029_family_expense_splitting.sql` in Supabase SQL Editor.
+- Optionally run `supabase/tests/phase2_v2_final_splitting_tests.sql` (rolls back automatically).
+
+## Core Flows
+1. **Auth & Family Guard:** Sign in with email/Google -> confirm user is directed to Family setup if not in a family, never personal-only onboarding.
+2. **Home (Family | Personal):**
+   - Switch between `Family` (teal card) and `Personal` (violet card).
+   - Tap `See breakdown` on Personal card -> verify Paid directly, Split shares, Private expenses, Refunds, and Total paid for family.
+   - Tap bars on the 7-day chart -> verify day amount updates.
+3. **Add Expense & Splitting:**
+   - Open `+` -> verify `Expense | Split | Private` tabs (no Income tab).
+   - Enter `₹300`, choose `Split`, pick `Paid by`, tap `Choose shares` -> verify Equal split (`₹150` each for 2 members) and Custom split validation (`Remaining` / `Over by`).
+   - Save split -> verify it appears in Home, Activity, and `Member contributions` on Family tab.
+4. **Offline Split Sync:**
+   - Enable Airplane mode -> save a Split expense -> confirm `Pending sync` badge appears -> disable Airplane mode -> tap `Sync now` -> confirm single server entry with `transaction_shares`.
+5. **Activity & Advanced Filters:**
+   - Tap member chips (`Everyone`, `<Member>`) and `Filters` -> test `Paid by` vs `Has a share`, `Split expenses only`, category, payment method, min/max ₹, and date presets.
+   - Verify `Income` tab still shows historical income read-only.
+6. **Spend Analysis (`app/analytics.tsx`):**
+   - Open `Spend analysis` from Home -> toggle `Family | Personal`, `7D | Month`, `Category | Paid by / Share type`, and tap a category/member row to drill down into Activity.
+7. **Privacy:**
+   - Log a `Private` expense as Member A -> verify Member B sees only the amount in Home/Activity/Analytics (`Private`), never category/note/receipt.

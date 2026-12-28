@@ -2,17 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Lock, Settings, Wallet } from 'lucide-react-native';
+import { BarChart3, Lock, Split, Users, User as UserIcon } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
 import { compareMonthsPaise, computeBudgetDashboard, getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
-import { Amount, Button, Card, CategoryIconBadge, EmptyState, Toast, WalletStack, WalletStackCard } from '../../src/components';
-import { formatInr } from '../../src/components/Amount';
+import { Amount, BottomSheet, Button, Card, CategoryIconBadge, EmptyState, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
-  calculateTotalsPaise,
+  calculateAmountPaidPaise,
+  calculateFamilySpendingPaise,
+  calculatePersonalBreakdown,
+  calculatePersonalSpendingPaise,
+  formatIndianCurrency,
+} from '../../src/expenses/financialEngine';
+import {
   getIstDateKey,
-  getTransactionPresentation,
   groupByIstDay,
   isMaskedPrivateEntry,
 } from '../../src/expenses/history';
@@ -22,16 +26,52 @@ import { fetchBillReminders, getUpcomingReminders, markBillReminderPaid } from '
 import { useTheme } from '../../src/theme/ThemeProvider';
 import type { BillReminder } from '../../src/types/database';
 
+type DashboardMode = 'family' | 'personal';
+
+function getLast7IstDays(): { key: string; shortLabel: string; fullLabel: string }[] {
+  const days: { key: string; shortLabel: string; fullLabel: string }[] = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 86400000);
+    const key = getIstDateKey(d);
+    const shortLabel = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+    })
+      .format(d)
+      .slice(0, 3);
+    const fullLabel = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'short',
+    }).format(d);
+    days.push({ key, shortLabel, fullLabel });
+  }
+  return days;
+}
+
 export default function HomeScreen() {
   const router = useRouter();
   const { theme } = useTheme();
-  const { colors, fonts, spacing } = theme;
-  const { user } = useAuth();
-  const { family, myRole } = useFamily();
-  const { expenses, categories, loading, offlineCounts, syncOfflineNow, refreshExpenses, approveFlagged, rejectFlagged } =
-    useExpenses();
+  const { colors, fonts, spacing, radii } = theme;
+  const { user, profile } = useAuth();
+  const { family, members, myRole } = useFamily();
+  const {
+    expenses,
+    sharesByTxId,
+    categories,
+    loading,
+    offlineCounts,
+    syncOfflineNow,
+    refreshExpenses,
+    approveFlagged,
+    rejectFlagged,
+  } = useExpenses();
   const { currentMonthBudgets, budgetAlertCount } = useBudgets();
 
+  const [mode, setMode] = useState<DashboardMode>('family');
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
   );
@@ -45,30 +85,128 @@ export default function HomeScreen() {
   }, [user, expenses]);
 
   const upcomingBills = useMemo(() => getUpcomingReminders(reminders, 7), [reminders]);
-
-  const todayKey = getIstDateKey(new Date());
   const monthPrefix = getIstMonthKey();
+  const prevMonthPrefix = getPreviousMonthKey(monthPrefix);
   const isHead = myRole === 'primary_head' || myRole === 'co_head';
+  const currentUserId = user?.id ?? '';
 
-  const { todayPaise, budgetSummary, flaggedOwn, dayGroups } = useMemo(() => {
-    const todayItems = expenses.filter((e) => getIstDateKey(e.occurred_at) === todayKey);
+  const monthLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        month: 'long',
+        year: 'numeric',
+      }).format(new Date()),
+    []
+  );
+
+  const memberNameMap = useMemo(
+    () => new Map(members.map((m) => [m.user_id, m.profile_name])),
+    [members]
+  );
+
+  const {
+    familyMonthPaise,
+    familyPrevMonthPaise,
+    personalBreakdown,
+    personalPaidTotalPaise,
+    personalPrevMonthPaise,
+    budgetSummary,
+    flaggedOwn,
+    dayGroups,
+    sevenDayBars,
+  } = useMemo(() => {
+    const famCurr = calculateFamilySpendingPaise(expenses, monthPrefix);
+    const famPrev = calculateFamilySpendingPaise(expenses, prevMonthPrefix);
+    const pBreakdown = calculatePersonalBreakdown(expenses, sharesByTxId, currentUserId, monthPrefix);
+    const pPaid = calculateAmountPaidPaise(expenses, currentUserId, monthPrefix);
+    const pPrev = calculatePersonalSpendingPaise(expenses, sharesByTxId, currentUserId, prevMonthPrefix);
+
+    const bSummary = computeBudgetDashboard({
+      transactions: expenses,
+      budgets: currentMonthBudgets,
+      categories,
+      monthKey: monthPrefix,
+      scope: isHead ? 'family' : 'personal',
+      currentUserId: user?.id ?? null,
+    });
+
     const flagged = expenses.filter(
       (e) => e.status === 'flagged' && user && e.user_id === user.id
     );
+
+    const last7 = getLast7IstDays();
+    const bars = last7.map((d) => {
+      const dayTxs = expenses.filter((e) => getIstDateKey(e.occurred_at) === d.key);
+      const paise =
+        mode === 'family'
+          ? calculateFamilySpendingPaise(dayTxs)
+          : calculatePersonalSpendingPaise(dayTxs, sharesByTxId, currentUserId);
+      return { ...d, paise };
+    });
+
+    const recentSource =
+      mode === 'family'
+        ? expenses.slice(0, 8)
+        : expenses
+            .filter((e) => {
+              const payer = e.paid_by ?? e.user_id;
+              const shares = sharesByTxId.get(e.id) ?? [];
+              return (
+                e.user_id === currentUserId ||
+                payer === currentUserId ||
+                shares.some((s) => s.userId === currentUserId)
+              );
+            })
+            .slice(0, 8);
+
     return {
-      todayPaise: calculateTotalsPaise(todayItems).netExpensePaise,
-      budgetSummary: computeBudgetDashboard({
-        transactions: expenses,
-        budgets: currentMonthBudgets,
-        categories,
-        monthKey: monthPrefix,
-        scope: isHead ? 'family' : 'personal',
-        currentUserId: user?.id ?? null,
-      }),
+      familyMonthPaise: famCurr,
+      familyPrevMonthPaise: famPrev,
+      personalBreakdown: pBreakdown,
+      personalPaidTotalPaise: pPaid,
+      personalPrevMonthPaise: pPrev,
+      budgetSummary: bSummary,
       flaggedOwn: flagged,
-      dayGroups: groupByIstDay(expenses.slice(0, 30)),
+      dayGroups: groupByIstDay(recentSource),
+      sevenDayBars: bars,
     };
-  }, [expenses, currentMonthBudgets, categories, todayKey, monthPrefix, user, isHead]);
+  }, [
+    expenses,
+    sharesByTxId,
+    currentUserId,
+    monthPrefix,
+    prevMonthPrefix,
+    currentMonthBudgets,
+    categories,
+    isHead,
+    user,
+    mode,
+  ]);
+
+  const maxBarPaise = useMemo(
+    () => Math.max(1, ...sevenDayBars.map((b) => b.paise)),
+    [sevenDayBars]
+  );
+
+  const activeBar = useMemo(() => {
+    if (!sevenDayBars.length) return null;
+    if (selectedBarKey) {
+      return sevenDayBars.find((b) => b.key === selectedBarKey) ?? sevenDayBars[sevenDayBars.length - 1];
+    }
+    return sevenDayBars[sevenDayBars.length - 1];
+  }, [sevenDayBars, selectedBarKey]);
+
+  const heroComparisonText = useMemo(() => {
+    const curr = mode === 'family' ? familyMonthPaise : personalBreakdown.totalPaise;
+    const prev = mode === 'family' ? familyPrevMonthPaise : personalPrevMonthPaise;
+    const cmp = compareMonthsPaise(curr, prev);
+    if (cmp.percentChange === null) return 'First tracked month';
+    if (cmp.percentChange === 0) return 'Same as last month';
+    return `${Math.abs(cmp.percentChange)}% ${cmp.percentChange < 0 ? 'less' : 'more'} than last month`;
+  }, [mode, familyMonthPaise, familyPrevMonthPaise, personalBreakdown.totalPaise, personalPrevMonthPaise]);
+
+  const avatarInitial = (profile?.name || user?.email || 'X').trim().charAt(0).toUpperCase();
 
   const handleApprove = async (id: string) => {
     const res = await approveFlagged(id);
@@ -89,9 +227,10 @@ export default function HomeScreen() {
         }
         contentContainerStyle={[
           styles.scroll,
-          { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 110 },
         ]}
       >
+        {/* Top Brand + Avatar Header */}
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.brand, { color: colors.text, fontFamily: fonts.bold }]}>
@@ -101,27 +240,81 @@ export default function HomeScreen() {
               {family ? family.name : 'No family yet'}
             </Text>
           </View>
-          <View style={styles.headerActions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Profile and settings"
-              testID="home-settings-button"
-              onPress={() => router.push('/settings')}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Profile and settings"
+            testID="home-settings-button"
+            onPress={() => router.push('/settings')}
+            style={[
+              styles.avatarBtn,
+              {
+                backgroundColor: colors.softPrimary,
+                borderColor: colors.border,
+                borderWidth: theme.borders.thin,
+              },
+            ]}
+          >
+            <Text style={[styles.avatarText, { color: colors.primary, fontFamily: fonts.bold }]}>
+              {avatarInitial}
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Family | Personal Segmented Control */}
+        <View
+          style={[
+            styles.segmentWrap,
+            { backgroundColor: colors.surfaceAlt, borderRadius: radii.md, padding: 3 },
+          ]}
+        >
+          <Pressable
+            testID="home-mode-family"
+            onPress={() => setMode('family')}
+            style={[
+              styles.segmentBtn,
+              {
+                backgroundColor: mode === 'family' ? colors.surface : 'transparent',
+                borderRadius: radii.sm,
+              },
+            ]}
+          >
+            <Users size={15} color={mode === 'family' ? colors.text : colors.textMuted} />
+            <Text
               style={[
-                styles.iconBtn,
+                styles.segmentText,
                 {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  borderWidth: theme.borders.thin,
-                  borderRadius: theme.radii.md,
-                  minWidth: theme.touchTarget.minSize,
-                  minHeight: theme.touchTarget.minSize,
+                  color: mode === 'family' ? colors.text : colors.textMuted,
+                  fontFamily: mode === 'family' ? fonts.bold : fonts.medium,
                 },
               ]}
             >
-              <Settings size={20} color={colors.text} strokeWidth={2} />
-            </Pressable>
-          </View>
+              Family
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="home-mode-personal"
+            onPress={() => setMode('personal')}
+            style={[
+              styles.segmentBtn,
+              {
+                backgroundColor: mode === 'personal' ? colors.surface : 'transparent',
+                borderRadius: radii.sm,
+              },
+            ]}
+          >
+            <UserIcon size={15} color={mode === 'personal' ? colors.text : colors.textMuted} />
+            <Text
+              style={[
+                styles.segmentText,
+                {
+                  color: mode === 'personal' ? colors.text : colors.textMuted,
+                  fontFamily: mode === 'personal' ? fonts.bold : fonts.medium,
+                },
+              ]}
+            >
+              Personal
+            </Text>
+          </Pressable>
         </View>
 
         {toast ? (
@@ -133,125 +326,201 @@ export default function HomeScreen() {
           />
         ) : null}
 
-        {(() => {
-          const prevMonthKey = getPreviousMonthKey(monthPrefix);
-          const prevSummary = computeBudgetDashboard({
-            transactions: expenses,
-            budgets: [],
-            categories,
-            monthKey: prevMonthKey,
-            scope: isHead ? 'family' : 'personal',
-            currentUserId: user?.id ?? null,
-          });
-          const cmp = compareMonthsPaise(
-            budgetSummary.totalNetSpendPaise,
-            prevSummary.totalNetSpendPaise
-          );
-          const monthLabel = new Intl.DateTimeFormat('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            month: 'long',
-            year: 'numeric',
-          }).format(new Date());
-          const cmpText =
-            cmp.percentChange === null
-              ? 'First tracked month'
-              : cmp.percentChange === 0
-                ? 'Same as last month'
-                : `${Math.abs(cmp.percentChange)}% ${cmp.percentChange < 0 ? 'less' : 'more'} than last month`;
-
-          const walletCards: WalletStackCard[] = [
+        {/* Hero Wallet Card */}
+        <View
+          style={[
+            styles.heroCard,
             {
-              id: 'family-spending',
-              eyebrow: monthLabel,
-              title: isHead ? 'Family spending' : 'Your spending',
-              amountText: formatInr(budgetSummary.totalNetSpendPaise / 100),
-              subtitle: cmpText,
-              tone: 'primary',
+              backgroundColor: mode === 'family' ? colors.walletCard : colors.personalCard,
+              borderRadius: radii.xl,
             },
-          ];
-
-          if (budgetSummary.hasBudgets) {
-            walletCards.push({
-              id: 'monthly-budget',
-              eyebrow: 'Monthly budget',
-              title: budgetSummary.overspendPaise > 0 ? 'Over budget' : 'Safe to spend',
-              amountText: formatInr(
-                (budgetSummary.overspendPaise > 0
-                  ? budgetSummary.overspendPaise
-                  : budgetSummary.safeToSpendPaise) / 100
-              ),
-              subtitle: `Total budget ${formatInr(budgetSummary.totalBudgetPaise / 100)} · ${budgetSummary.daysLeftInMonth} days left`,
-              tone: 'secondary',
-              actionLabel: 'Open Budget',
-              onPressAction: () => router.push('/(tabs)/budget'),
-            });
-          }
-
-          if (upcomingBills.length > 0) {
-            const nextDue = upcomingBills[0];
-            walletCards.push({
-              id: 'upcoming-bills',
-              eyebrow: `${upcomingBills.length} upcoming bill${upcomingBills.length > 1 ? 's' : ''}`,
-              title: nextDue.name,
-              amountText: formatInr(Number(nextDue.amount)),
-              subtitle: `Due ${nextDue.next_due}`,
-              tone: 'neutral',
-            });
-          }
-
-          return <WalletStack cards={walletCards} />;
-        })()}
-
-        <Card tone="surface">
-          <View style={styles.dailyGrid}>
-            <View style={styles.dailyCol}>
-              <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                Today&apos;s spending
-              </Text>
-              <Amount value={todayPaise / 100} size="lg" />
-            </View>
-            <View style={[styles.dailyDivider, { backgroundColor: colors.border }]} />
-            <View style={styles.dailyCol}>
-              <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                {budgetSummary.hasBudgets
-                  ? budgetSummary.overspendPaise > 0
-                    ? 'Over budget'
-                    : 'Left today'
-                  : 'Budget'}
-              </Text>
-              {budgetSummary.hasBudgets ? (
-                <Amount
-                  value={
-                    (budgetSummary.overspendPaise > 0
-                      ? budgetSummary.overspendPaise
-                      : budgetSummary.dailySafeLimitPaise) / 100
-                  }
-                  size="lg"
-                  polarity={budgetSummary.overspendPaise > 0 ? 'expense' : 'income'}
-                />
-              ) : (
-                <Pressable onPress={() => router.push('/(tabs)/budget')}>
-                  <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
-                    Set budget
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-            {budgetAlertCount > 0 ? (
-              <View style={styles.rowBetween}>
-                <Text style={[styles.itemSub, { color: colors.textMuted, fontFamily: fonts.medium, flex: 1 }]}>
-                  {budgetAlertCount} budget alert{budgetAlertCount > 1 ? 's' : ''}
+          ]}
+        >
+          <View style={styles.rowBetween}>
+            <Text style={[styles.heroEyebrow, { fontFamily: fonts.semibold }]}>
+              {mode === 'family' ? 'Family spending' : 'Your spending'} · {monthLabel}
+            </Text>
+            {mode === 'family' && budgetSummary.hasBudgets ? (
+              <Pressable
+                onPress={() => router.push('/(tabs)/budget')}
+                style={styles.heroPill}
+              >
+                <Text style={[styles.heroPillText, { fontFamily: fonts.semibold }]}>
+                  {budgetSummary.overspendPaise > 0
+                    ? `Over ${formatIndianCurrency(budgetSummary.overspendPaise)}`
+                    : `Safe ${formatIndianCurrency(budgetSummary.safeToSpendPaise)}`}
                 </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={[styles.heroAmount, { fontFamily: fonts.bold }]}
+          >
+            {formatIndianCurrency(
+              mode === 'family' ? familyMonthPaise : personalBreakdown.totalPaise
+            )}
+          </Text>
+
+          <Text style={[styles.heroSub, { fontFamily: fonts.medium }]}>
+            {heroComparisonText}
+          </Text>
+
+          <View style={styles.heroDivider} />
+
+          {mode === 'family' ? (
+            <View style={styles.rowBetween}>
+              <Text style={[styles.heroFooterLabel, { fontFamily: fonts.medium }]}>
+                Paid by you: {formatIndianCurrency(personalPaidTotalPaise)}
+              </Text>
+              {budgetAlertCount > 0 ? (
                 <Pressable onPress={() => router.push('/(tabs)/budget')}>
-                  <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
-                    Review
+                  <Text style={[styles.heroFooterLink, { fontFamily: fonts.bold }]}>
+                    {budgetAlertCount} budget alert{budgetAlertCount > 1 ? 's' : ''}
                   </Text>
                 </Pressable>
-              </View>
-            ) : null}
+              ) : null}
+            </View>
+          ) : (
+            <View style={styles.rowBetween}>
+              <Text style={[styles.heroFooterLabel, { fontFamily: fonts.medium }]}>
+                Paid for family: {formatIndianCurrency(personalPaidTotalPaise)}
+              </Text>
+              <Pressable
+                testID="home-see-breakdown"
+                onPress={() => setBreakdownOpen(true)}
+              >
+                <Text style={[styles.heroFooterLink, { fontFamily: fonts.bold }]}>
+                  See breakdown
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+
+        {/* Quick Actions: Split expense + Spend analysis */}
+        <View style={styles.quickRow}>
+          <Pressable
+            testID="home-quick-split"
+            onPress={() => router.push('/expense/add?mode=split')}
+            style={[
+              styles.quickActionBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                borderWidth: theme.borders.thin,
+                borderRadius: radii.lg,
+              },
+            ]}
+          >
+            <View style={[styles.quickIconCircle, { backgroundColor: colors.softPrimary }]}>
+              <Split size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.quickTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                Split expense
+              </Text>
+              <Text style={[styles.quickSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                Divide a bill
+              </Text>
+            </View>
+          </Pressable>
+
+          <Pressable
+            testID="home-quick-analysis"
+            onPress={() => router.push('/analytics')}
+            style={[
+              styles.quickActionBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                borderWidth: theme.borders.thin,
+                borderRadius: radii.lg,
+              },
+            ]}
+          >
+            <View style={[styles.quickIconCircle, { backgroundColor: colors.softPrimary }]}>
+              <BarChart3 size={18} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.quickTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                Spend analysis
+              </Text>
+              <Text style={[styles.quickSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                Charts & trends
+              </Text>
+            </View>
+          </Pressable>
+        </View>
+
+        {/* Interactive 7-day Spending Bar Chart */}
+        <Card tone="surface">
+          <View style={styles.rowBetween}>
+            <View>
+              <Text style={[styles.cardEyebrow, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                Last 7 days
+              </Text>
+              <Text style={[styles.cardTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                {activeBar ? `${activeBar.fullLabel} · ${formatIndianCurrency(activeBar.paise)}` : '₹0'}
+              </Text>
+            </View>
+            <Pressable onPress={() => router.push('/analytics')}>
+              <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                Details
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.barsContainer}>
+            {sevenDayBars.map((bar) => {
+              const isSelected = activeBar?.key === bar.key;
+              const pct = Math.max(8, Math.round((bar.paise / maxBarPaise) * 100));
+              const fillColor =
+                mode === 'family'
+                  ? isSelected
+                    ? colors.walletCard
+                    : colors.primary
+                  : isSelected
+                    ? colors.personalCard
+                    : colors.primary;
+              return (
+                <Pressable
+                  key={bar.key}
+                  onPress={() => setSelectedBarKey(bar.key)}
+                  style={styles.barCol}
+                >
+                  <View style={styles.barTrack}>
+                    <View
+                      style={[
+                        styles.barFill,
+                        {
+                          height: `${bar.paise === 0 ? 6 : pct}%`,
+                          backgroundColor: bar.paise === 0 ? colors.border : fillColor,
+                          opacity: isSelected || bar.paise === 0 ? 1 : 0.45,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.barLabel,
+                      {
+                        color: isSelected ? colors.text : colors.textMuted,
+                        fontFamily: isSelected ? fonts.bold : fonts.medium,
+                      },
+                    ]}
+                  >
+                    {bar.shortLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </Card>
 
+        {/* Attention Banners: Offline Queue, Upcoming Bills, Flagged Entries */}
         {offlineCounts.pending + offlineCounts.failed > 0 ? (
           <Card tone={offlineCounts.failed > 0 ? 'red' : 'blue'}>
             <View style={styles.monthRow}>
@@ -318,29 +587,23 @@ export default function HomeScreen() {
                         {item.category_name ?? 'Uncategorised'}
                       </Text>
                       <Text style={[styles.itemSub, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-                        {formatIstDateTime(item.occurred_at)}
-                        {item.note ? ` · ${item.note}` : ''}
+                        {item.note ?? 'Unclear entry'} · {formatIstDateTime(item.occurred_at)}
                       </Text>
                     </View>
-                    <Amount value={item.amount} size="lg" onAccentBackground />
+                    <Amount value={Number(item.amount)} size="md" onAccentBackground />
                   </View>
-                  <View style={styles.actionRow}>
+                  <View style={styles.flagActions}>
                     <Button
                       label="Approve"
                       variant="green"
                       onPress={() => void handleApprove(item.id)}
-                    />
-                    <Button
-                      label="Edit"
-                      variant="surface"
-                      onPress={() =>
-                        router.push({ pathname: '/expense/[id]', params: { id: item.id } })
-                      }
+                      style={{ flex: 1 }}
                     />
                     <Button
                       label="Reject"
-                      variant="red"
+                      variant="surface"
                       onPress={() => void handleReject(item.id)}
+                      style={{ flex: 1 }}
                     />
                   </View>
                 </View>
@@ -349,45 +612,49 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        <View style={{ gap: spacing.md }}>
+        {/* Recent Activity */}
+        <View style={{ gap: spacing.sm }}>
           <View style={styles.rowBetween}>
             <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
               Recent activity
             </Text>
-            {expenses.length > 0 ? (
-              <Pressable onPress={() => router.push('/(tabs)/activity')}>
-                <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
-                  View all
-                </Text>
-              </Pressable>
-            ) : null}
+            <Pressable onPress={() => router.push('/(tabs)/activity')}>
+              <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                View all
+              </Text>
+            </Pressable>
           </View>
 
           {dayGroups.length === 0 ? (
             <EmptyState
-              icon={<Wallet size={24} color={colors.onAccent} strokeWidth={2.5} />}
-              title={family ? 'No entries yet' : 'Connect a family first'}
-              description={
-                family
-                  ? 'Tap + below to add your first expense.'
-                  : 'Open the Family tab to create or join a family.'
-              }
-              actionLabel={family ? 'Add expense' : 'Open Family'}
-              onAction={() => router.push(family ? '/expense/add' : '/(tabs)/family')}
+              title="No expenses yet"
+              description="Tap + below to add your first family expense or split a bill."
+              actionLabel="Add expense"
+              onAction={() => router.push('/expense/add')}
             />
           ) : (
             dayGroups.map((group) => (
               <View key={group.dateKey} style={{ gap: spacing.xs }}>
-                <View style={styles.dayHeader}>
-                  <Text style={[styles.dayLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
-                    {group.label}
-                  </Text>
-                  <Amount value={group.dayNetExpensePaise / 100} size="sm" polarity="expense" showSign />
-                </View>
+                <Text style={[styles.dayHeader, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                  {group.label}
+                </Text>
                 <Card tone="surface" padded={false}>
                   {group.items.map((item, idx) => {
                     const masked = isMaskedPrivateEntry(item, user?.id ?? null);
-                    const pres = getTransactionPresentation(item);
+                    const rowTitle = masked
+                      ? `${item.owner_name} · Private`
+                      : item.note?.trim() || item.category_name || 'Expense';
+                    const payerId = item.paid_by ?? item.user_id;
+                    const payerName =
+                      payerId === user?.id ? 'You' : memberNameMap.get(payerId) ?? item.owner_name;
+                    const isSplit = item.split_method && item.split_method !== 'none';
+                    const subParts = [
+                      masked ? 'Private' : `Paid by ${payerName}`,
+                      isSplit ? 'Split' : null,
+                      item.status === 'pending_sync' ? 'Pending sync' : null,
+                      !masked && item.payment_method ? item.payment_method : null,
+                    ].filter(Boolean);
+
                     return (
                       <Pressable
                         key={item.id}
@@ -396,37 +663,43 @@ export default function HomeScreen() {
                         }
                         style={[
                           styles.txRow,
-                          {
-                            paddingHorizontal: spacing.lg,
-                            paddingVertical: spacing.md,
-                            borderTopWidth: idx > 0 ? 1 : 0,
+                          idx > 0 && {
+                            borderTopWidth: StyleSheet.hairlineWidth,
                             borderTopColor: colors.border,
                           },
                         ]}
                       >
-                        <View style={styles.rowBetween}>
-                          {!masked ? (
-                            <CategoryIconBadge categoryName={item.category_name ?? 'Other'} size={34} />
-                          ) : (
-                            <View style={[styles.privateIconBox, { backgroundColor: colors.pink }]}>
-                              <Lock size={16} color={colors.text} strokeWidth={2} />
+                        <View style={styles.txLeft}>
+                          {masked ? (
+                            <View style={[styles.privateBadge, { backgroundColor: colors.surfaceAlt }]}>
+                              <Lock size={16} color={colors.textMuted} strokeWidth={2} />
                             </View>
+                          ) : (
+                            <CategoryIconBadge categoryName={item.category_name} />
                           )}
                           <View style={{ flex: 1 }}>
-                            <Text style={[styles.itemTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                              {masked ? 'Private expense' : (!masked && item.note ? item.note : (item.category_name ?? 'Uncategorised'))}
+                            <Text
+                              style={[styles.itemTitle, { color: colors.text, fontFamily: fonts.semibold }]}
+                              numberOfLines={1}
+                            >
+                              {rowTitle}
                             </Text>
-                            <Text style={[styles.itemSub, { color: colors.textMuted, fontFamily: fonts.regular }]}>
-                              {masked ? item.owner_name : `${item.category_name ?? 'Other'} · ${item.owner_name}`} · {formatIstDateTime(item.occurred_at)}
+                            <Text
+                              style={[styles.itemSub, { color: colors.textMuted, fontFamily: fonts.medium }]}
+                              numberOfLines={1}
+                            >
+                              {subParts.join(' · ')}
                             </Text>
                           </View>
-                          <Amount
-                            value={item.amount}
-                            size="md"
-                            polarity={pres.polarity}
-                            showSign={pres.showSign}
-                          />
                         </View>
+                        <Amount
+                          value={Number(item.amount)}
+                          size="md"
+                          polarity={
+                            item.type === 'refund' || item.type === 'income' ? 'income' : 'expense'
+                          }
+                          showSign={item.type === 'refund' || item.type === 'income'}
+                        />
                       </Pressable>
                     );
                   })}
@@ -436,6 +709,67 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Personal Paid-for-Family Breakdown Sheet */}
+      <BottomSheet
+        visible={breakdownOpen}
+        onClose={() => setBreakdownOpen(false)}
+        title={`Your spending breakdown · ${monthLabel}`}
+      >
+        <View style={{ gap: spacing.md }}>
+          <View style={styles.breakdownRow}>
+            <Text style={[styles.breakdownLabel, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+              Paid directly (non-split)
+            </Text>
+            <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
+              {formatIndianCurrency(personalBreakdown.individualPaise)}
+            </Text>
+          </View>
+          <View style={styles.breakdownRow}>
+            <Text style={[styles.breakdownLabel, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+              Your share of split bills
+            </Text>
+            <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
+              {formatIndianCurrency(personalBreakdown.splitSharesPaise)}
+            </Text>
+          </View>
+          <View style={styles.breakdownRow}>
+            <Text style={[styles.breakdownLabel, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+              Private expenses
+            </Text>
+            <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
+              {formatIndianCurrency(personalBreakdown.privatePaise)}
+            </Text>
+          </View>
+          {personalBreakdown.refundReductionPaise > 0 ? (
+            <View style={styles.breakdownRow}>
+              <Text style={[styles.breakdownLabel, { color: colors.green, fontFamily: fonts.medium }]}>
+                Refunds subtracted
+              </Text>
+              <Text style={[styles.breakdownVal, { color: colors.green, fontFamily: fonts.bold }]}>
+                −{formatIndianCurrency(personalBreakdown.refundReductionPaise)}
+              </Text>
+            </View>
+          ) : null}
+          <View style={[styles.breakdownDivider, { backgroundColor: colors.border }]} />
+          <View style={styles.breakdownRow}>
+            <Text style={[styles.breakdownLabel, { color: colors.text, fontFamily: fonts.bold }]}>
+              Net personal spending
+            </Text>
+            <Text style={[styles.breakdownVal, { color: colors.primary, fontFamily: fonts.bold }]}>
+              {formatIndianCurrency(personalBreakdown.totalPaise)}
+            </Text>
+          </View>
+          <View style={styles.breakdownRow}>
+            <Text style={[styles.breakdownLabel, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+              Total paid for family
+            </Text>
+            <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
+              {formatIndianCurrency(personalPaidTotalPaise)}
+            </Text>
+          </View>
+        </View>
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -443,32 +777,108 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   scroll: { flexGrow: 1 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconBtn: { alignItems: 'center', justifyContent: 'center' },
-  brand: { fontSize: 28, lineHeight: 34 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  brand: { fontSize: 28, lineHeight: 32, letterSpacing: -0.6 },
   subtitle: { fontSize: 13 },
-  tag: { fontSize: 12, letterSpacing: 0.8, marginBottom: 4 },
-  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  avatarBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 16 },
+  segmentWrap: { flexDirection: 'row', gap: 4 },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+  },
+  segmentText: { fontSize: 14 },
+  heroCard: {
+    padding: 20,
+    gap: 8,
+  },
+  heroEyebrow: { color: 'rgba(255,255,255,0.85)', fontSize: 13 },
+  heroPill: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroPillText: { color: '#FFFFFF', fontSize: 12 },
+  heroAmount: { color: '#FFFFFF', fontSize: 36, lineHeight: 42, letterSpacing: -0.8 },
+  heroSub: { color: 'rgba(255,255,255,0.82)', fontSize: 13 },
+  heroDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.16)', marginVertical: 4 },
+  heroFooterLabel: { color: 'rgba(255,255,255,0.9)', fontSize: 13 },
+  heroFooterLink: { color: '#FFFFFF', fontSize: 13, textDecorationLine: 'underline' },
+  quickRow: { flexDirection: 'row', gap: 12 },
+  quickActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+  },
+  quickIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickTitle: { fontSize: 14 },
+  quickSub: { fontSize: 12 },
+  cardEyebrow: { fontSize: 12 },
+  cardTitle: { fontSize: 16, marginTop: 2 },
+  barsContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    height: 92,
+    marginTop: 14,
+    gap: 8,
+  },
+  barCol: { flex: 1, alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' },
+  barTrack: {
+    width: '100%',
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  barFill: { width: '68%', borderRadius: 6, minHeight: 4 },
+  barLabel: { fontSize: 11 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   monthLabel: { fontSize: 14 },
-  hint: { fontSize: 13, marginTop: 8 },
-  sectionTitle: { fontSize: 18 },
-  dayHeader: {
+  sectionTitle: { fontSize: 17 },
+  dayHeader: { fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 4 },
+  tag: { fontSize: 11, letterSpacing: 0.6 },
+  txRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    gap: 10,
   },
-  dayLabel: { fontSize: 15 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  itemTitle: { fontSize: 16 },
-  itemSub: { fontSize: 13, marginTop: 2 },
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  dailyGrid: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  dailyCol: { flex: 1, gap: 4 },
-  dailyDivider: { width: 1, height: 42 },
-  actionLinkText: { fontSize: 15 },
-  privateIconBox: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  txRow: {},
+  txLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  privateBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemTitle: { fontSize: 15 },
+  itemSub: { fontSize: 12, marginTop: 1 },
+  flagActions: { flexDirection: 'row', gap: 8 },
+  actionLinkText: { fontSize: 14 },
+  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  breakdownLabel: { fontSize: 14 },
+  breakdownVal: { fontSize: 15 },
+  breakdownDivider: { height: 1 },
 });

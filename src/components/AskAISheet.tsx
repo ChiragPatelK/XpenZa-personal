@@ -28,10 +28,10 @@ export interface AskAISheetProps {
 }
 
 const CONTEXT_SUGGESTIONS: Record<TabKey, string[]> = {
-  index: ['Where did we spend the most?', 'How much did we spend this month?'],
+  index: ['How much did we spend this month?', 'Which category cost us the most?'],
   activity: ['Show Amazon payments', 'How much did we spend on Food?'],
   budget: ['Why am I over budget?', 'Compare this month with last month'],
-  family: ['Show my loan balance', 'What are my upcoming bills?'],
+  family: ['How much did we spend on shared expenses?', 'Who paid the most this month?'],
 };
 
 export function AskAISheet({ visible, activeTab, onClose, onExpand }: AskAISheetProps) {

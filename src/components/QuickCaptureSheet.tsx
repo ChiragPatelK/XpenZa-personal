@@ -11,7 +11,7 @@ import {
 import { useTheme } from '../theme/ThemeProvider';
 import { BottomSheet } from './BottomSheet';
 
-export type CaptureAction = 'cash' | 'income' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
+export type CaptureAction = 'cash' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
 
 export interface QuickCaptureSheetProps {
   visible: boolean;
@@ -28,13 +28,7 @@ const ACTIONS: {
   {
     key: 'cash',
     label: 'Add expense',
-    subtitle: '3-tap quick entry',
-    icon: (c) => <Banknote size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'income',
-    label: 'Add income',
-    subtitle: 'Salary, bonus, or family income',
+    subtitle: 'Manual or split expense',
     icon: (c) => <Banknote size={20} color={c} strokeWidth={2} />,
   },
   {

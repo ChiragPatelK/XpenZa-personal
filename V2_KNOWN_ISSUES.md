@@ -1,5 +1,5 @@
-# XpenZa V2 — Known Issues & External Dependencies
+# XpenZa V2 Known Issues & Operational Notes
 
-1. **Push Notifications (FCM):** `device_tokens` registration RPC is implemented, but remote FCM push delivery is `BLOCKED` until Firebase `google-services.json` and server credentials are configured.
-2. **Live Database Verification:** Migrations `0023`–`0028` and SQL rollback tests (`phase1_v2_redesign_bill_scan_test.sql`, `phase3_v2_demo_isolation_tests.sql`, `phase4_v2_financial_invariants_tests.sql`, `phase7_v2_ai_query_tests.sql`) must be run manually in the Supabase SQL Editor (`supabase.exe` is blocked by Windows Application Control on this host).
-3. **Visual Screenshot Matrix:** 26-screen light/dark screenshot capture (`artifacts/v2/screenshots/`) requires interactive manual walkthrough on device.
+1. **Pending Supabase Migration (`0029`):** `supabase/migrations/0029_family_expense_splitting.sql` must be applied in the Supabase SQL Editor before `save_shared_expense` and `transaction_shares` queries succeed against the remote database.
+2. **Push Notifications (FCM):** External Firebase credentials (`google-services.json` / FCM server key) are not committed to the repo; client-side token registration and notification preferences are implemented, while live FCM push delivery requires project Firebase configuration.
+3. **Deferred Features:** Income creation, Family Allowances, and Loans/Repayments are deferred to `docs/FUTURE_FEATURES.md`; historical data remains preserved in Supabase and historical income remains viewable read-only in Activity.

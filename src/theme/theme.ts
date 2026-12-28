@@ -1,37 +1,39 @@
 export type ThemeMode = 'light' | 'dark';
 
 export const PALETTE = {
-  // Light (Apple Wallet / XpenZa-UX reference)
-  bgLight: '#F2F2F7',
+  // Light (XpenZa-Insights.html authoritative tokens)
+  bgLight: '#F4F5F9',
   surfaceLight: '#FFFFFF',
-  surfaceAltLight: '#E5E5EA',
-  textLight: '#171717',
-  mutedLight: '#6E6E73',
-  dividerLight: '#E5E5EA',
+  surfaceAltLight: '#E4E5EC',
+  textLight: '#14171D',
+  mutedLight: '#616875',
+  dividerLight: '#E4E5EC',
 
-  // Dark
-  bgDark: '#000000',
-  surfaceDark: '#1C1C1E',
-  surfaceAltDark: '#2C2C2E',
-  textDark: '#F5F5F7',
-  mutedDark: '#A1A1A6',
-  dividerDark: '#38383A',
+  // Dark (XpenZa-Insights.html authoritative tokens)
+  bgDark: '#101216',
+  surfaceDark: '#1E2025',
+  surfaceAltDark: '#2C2E35',
+  textDark: '#F7F8FA',
+  mutedDark: '#B3B9C6',
+  dividerDark: '#34363D',
 
-  // Brand & Semantic (Reference Blue + Deep Teal)
-  actionBlueLight: '#007AFF',
-  actionBlueDark: '#0A84FF',
-  softBlueLight: '#E5F1FF',
-  softBlueDark: '#142942',
-  walletTeal: '#0F4C4C',
-  walletMint: '#DCEDEA',
+  // Brand & Semantic
+  actionBlueLight: '#066AFA',
+  actionBlueDark: '#63ADFF',
+  softBlueLight: '#E7F0FF',
+  softBlueDark: '#193252',
+  walletTeal: '#006B67',
+  walletTealLight: '#007972',
+  personalViolet: '#5A4E97',
+  walletMint: '#CEFAE2',
   walletMintDark: '#163230',
-  amber: '#F2B137',
-  positiveLight: '#1E8E3E',
-  positiveDark: '#30D158',
-  negativeLight: '#C93B2B',
-  negativeDark: '#FF453A',
+  amber: '#E59438',
+  positiveLight: '#058065',
+  positiveDark: '#56D3B0',
+  negativeLight: '#B83111',
+  negativeDark: '#FF997C',
   white: '#FFFFFF',
-  ink: '#171717',
+  ink: '#14171D',
 } as const;
 
 export interface ThemeColors {
@@ -49,6 +51,7 @@ export interface ThemeColors {
   walletCard: string;
   walletCardAlt: string;
   walletCardText: string;
+  personalCard: string;
   yellow: string;
   blue: string;
   pink: string;
@@ -64,16 +67,17 @@ export const LIGHT_COLORS: ThemeColors = {
   text: PALETTE.textLight,
   textMuted: PALETTE.mutedLight,
   border: PALETTE.dividerLight,
-  shadow: '#000000',
+  shadow: '#11223B',
   onAccent: PALETTE.white,
   primary: PALETTE.actionBlueLight,
   softPrimary: PALETTE.softBlueLight,
   walletCard: PALETTE.walletTeal,
   walletCardAlt: PALETTE.walletMint,
   walletCardText: PALETTE.white,
+  personalCard: PALETTE.personalViolet,
   yellow: PALETTE.amber,
   blue: PALETTE.actionBlueLight,
-  pink: '#F3E8FD',
+  pink: '#E2D7FF',
   green: PALETTE.positiveLight,
   red: PALETTE.negativeLight,
 };
@@ -93,6 +97,7 @@ export const DARK_COLORS: ThemeColors = {
   walletCard: PALETTE.walletTeal,
   walletCardAlt: PALETTE.walletMintDark,
   walletCardText: PALETTE.textDark,
+  personalCard: PALETTE.personalViolet,
   yellow: PALETTE.amber,
   blue: PALETTE.actionBlueDark,
   pink: '#2A1F36',
@@ -107,10 +112,10 @@ export const BORDERS = {
 
 export const RADII = {
   none: 0,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  sm: 9,
+  md: 13,
+  lg: 15,
+  xl: 19,
 } as const;
 
 export const SHADOWS = {
@@ -125,7 +130,7 @@ export const SPACING = {
   sm: 8,
   md: 12,
   lg: 16,
-  xl: 24,
+  xl: 22,
   xxl: 32,
 } as const;
 
@@ -144,9 +149,9 @@ export const FONTS = {
 
 export const TYPE_SCALE = {
   heroAmount: { fontSize: 34, lineHeight: 40 },
-  title: { fontSize: 28, lineHeight: 34 },
+  title: { fontSize: 30, lineHeight: 36 },
   heading: { fontSize: 18, lineHeight: 24 },
-  body: { fontSize: 16, lineHeight: 22 },
+  body: { fontSize: 15, lineHeight: 21 },
   caption: { fontSize: 13, lineHeight: 18 },
 } as const;
 

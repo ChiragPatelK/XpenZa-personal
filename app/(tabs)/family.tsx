@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import {
   ChevronRight,
   Crown,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Share2,
   ShieldCheck,
+  Split,
   UserMinus,
   UserPlus,
   Users,
@@ -18,9 +20,12 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
 import { Amount, BottomSheet, Button, Card, Chip, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import {
+  calculateMemberContributions,
+  formatIndianCurrency,
+} from '../../src/expenses/financialEngine';
 import { FamilyMemberWithProfile, useFamily } from '../../src/family/FamilyProvider';
 import { buildInviteLink, normalizeInviteCode, validateInviteCode } from '../../src/family/invite';
-import { FamilyMoneySection } from '../../src/money/FamilyMoneySection';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 type SetupTab = 'create' | 'join';
@@ -32,6 +37,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export default function FamilyTabScreen() {
+  const router = useRouter();
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
@@ -63,10 +69,20 @@ export default function FamilyTabScreen() {
     null
   );
 
-  const { expenses, categories } = useExpenses();
+  const { expenses, sharesByTxId, categories } = useExpenses();
   const isPrimaryHead = myRole === 'primary_head';
   const isHead = myRole === 'primary_head' || myRole === 'co_head';
   const currentMonthKey = getIstMonthKey();
+  const memberContributions = useMemo(
+    () =>
+      calculateMemberContributions(
+        expenses,
+        sharesByTxId,
+        members.map((m) => ({ user_id: m.user_id, profile_name: m.profile_name })),
+        currentMonthKey
+      ),
+    [expenses, sharesByTxId, members, currentMonthKey]
+  );
   const monthLabel = useMemo(
     () =>
       new Intl.DateTimeFormat('en-IN', {
@@ -395,14 +411,61 @@ export default function FamilyTabScreen() {
               </Card>
             </View>
 
-            {user ? (
-              <FamilyMoneySection
-                userId={user.id}
-                myRole={myRole}
-                members={members}
-                onToast={(message, tone) => setToast({ message, tone })}
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <Button
+                label="+ Split family expense"
+                variant="primary"
+                icon={<Split size={16} color={colors.onAccent} />}
+                onPress={() => router.push('/expense/add?mode=split')}
+                style={{ flex: 1 }}
               />
-            ) : null}
+              <Button
+                label="Split history"
+                variant="surface"
+                onPress={() =>
+                  router.push({ pathname: '/(tabs)/activity', params: { splitOnly: '1' } })
+                }
+              />
+            </View>
+
+            <View style={{ gap: spacing.sm }}>
+              <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                Member contributions ({monthLabel})
+              </Text>
+              <Card tone="surface" padded={false}>
+                {memberContributions.map((c, idx) => (
+                  <View
+                    key={c.userId}
+                    style={[
+                      styles.memberRow,
+                      {
+                        paddingHorizontal: spacing.lg,
+                        paddingVertical: spacing.md,
+                        borderTopWidth: idx > 0 ? 1 : 0,
+                        borderTopColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold }]}>
+                        {c.userId === user?.id ? `${c.name} (You)` : c.name}
+                      </Text>
+                      <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                        Paid: {formatIndianCurrency(c.paidPaise)}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                        Share
+                      </Text>
+                      <Text style={[styles.memberName, { color: colors.primary, fontFamily: fonts.bold }]}>
+                        {formatIndianCurrency(c.sharePaise)}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </Card>
+            </View>
 
             <Button
               label="Leave family"

@@ -1,4 +1,5 @@
 import type { ExpenseListItem } from './ExpensesProvider';
+import type { ShareAllocation } from './financialEngine';
 import { amountNumberToPaise } from './money';
 import { getIstDateKey } from '../utils/istDate';
 
@@ -13,6 +14,13 @@ export interface HistoryFilters {
   privateOnly: boolean;
   monthKey?: string | null;
   memberId?: string | null;
+  memberMatchMode?: 'owner' | 'paid_by' | 'has_share';
+  dateFrom?: string | null;
+  dateTo?: string | null;
+  paymentMethod?: string | null;
+  minPaise?: number | null;
+  maxPaise?: number | null;
+  splitOnly?: boolean;
   budgetDrilldown?: boolean;
 }
 
@@ -30,7 +38,8 @@ export function isMaskedPrivateEntry(item: ExpenseListItem, currentUserId: strin
 export function filterTransactions(
   items: ExpenseListItem[],
   filters: HistoryFilters,
-  currentUserId: string | null
+  currentUserId: string | null,
+  sharesByTxId?: Map<string, ShareAllocation[]>
 ): ExpenseListItem[] {
   const q = filters.query.trim().toLowerCase();
 
@@ -43,12 +52,43 @@ export function filterTransactions(
       return false;
     }
 
-    if (filters.monthKey && !getIstDateKey(item.occurred_at).startsWith(filters.monthKey)) {
+    const istKey = getIstDateKey(item.occurred_at);
+    if (filters.monthKey && !istKey.startsWith(filters.monthKey)) {
+      return false;
+    }
+    if (filters.dateFrom && istKey < filters.dateFrom) {
+      return false;
+    }
+    if (filters.dateTo && istKey > filters.dateTo) {
       return false;
     }
 
-    if (filters.memberId && item.user_id !== filters.memberId) {
+    if (filters.splitOnly && (!item.split_method || item.split_method === 'none')) {
       return false;
+    }
+
+    if (filters.minPaise !== undefined && filters.minPaise !== null) {
+      if (amountNumberToPaise(item.amount) < filters.minPaise) return false;
+    }
+    if (filters.maxPaise !== undefined && filters.maxPaise !== null) {
+      if (amountNumberToPaise(item.amount) > filters.maxPaise) return false;
+    }
+
+    if (filters.memberId) {
+      const mode = filters.memberMatchMode ?? 'owner';
+      if (mode === 'paid_by') {
+        const payer = item.paid_by ?? item.user_id;
+        if (payer !== filters.memberId) return false;
+      } else if (mode === 'has_share') {
+        const shares = sharesByTxId?.get(item.id) ?? [];
+        const payer = item.paid_by ?? item.user_id;
+        const hasShare =
+          shares.some((s) => s.userId === filters.memberId) ||
+          (shares.length === 0 && payer === filters.memberId);
+        if (!hasShare) return false;
+      } else if (item.user_id !== filters.memberId) {
+        return false;
+      }
     }
 
     if (filters.budgetDrilldown) {
@@ -58,9 +98,14 @@ export function filterTransactions(
 
     const masked = isMaskedPrivateEntry(item, currentUserId);
 
-    // Masked private entries must never match by category
+    // Masked private entries must never match by category or payment method
     if (filters.categoryId) {
       if (masked || item.category_id !== filters.categoryId) {
+        return false;
+      }
+    }
+    if (filters.paymentMethod) {
+      if (masked || (item.payment_method ?? '').toLowerCase() !== filters.paymentMethod.toLowerCase()) {
         return false;
       }
     }

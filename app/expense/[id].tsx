@@ -6,6 +6,8 @@ import { ArrowLeft, Check, GitFork, Lock, Trash2 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { Amount, Button, Card, Chip, EmptyState, ImageViewerModal, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import { formatIndianCurrency } from '../../src/expenses/financialEngine';
+import { useFamily } from '../../src/family/FamilyProvider';
 import { addRefundToExpense } from '../../src/money/familyMoney';
 import {
   formatIstDateTime,
@@ -25,8 +27,10 @@ export default function ExpenseDetailsScreen() {
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
+  const { members } = useFamily();
   const {
     expenses,
+    sharesByTxId,
     categories,
     refreshExpenses,
     updateExpense,
@@ -39,6 +43,7 @@ export default function ExpenseDetailsScreen() {
 
   const item = expenses.find((e) => e.id === id);
   const isOwner = Boolean(item && user && item.user_id === user.id);
+  const [isEditing, setIsEditing] = useState(false);
 
   const [amountText, setAmountText] = useState(
     item ? paiseToAmountString(amountNumberToPaise(item.amount)) : ''
@@ -170,10 +175,15 @@ export default function ExpenseDetailsScreen() {
           </View>
         </Card>
 
-        {!isOwner ? (
+        {!isOwner || !isEditing ? (
           <Card tone="surface">
             <View style={{ gap: spacing.sm }}>
-              {item.is_private ? (
+              {isOwner ? (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+                  <Button label="Edit" variant="surface" onPress={() => setIsEditing(true)} />
+                </View>
+              ) : null}
+              {item.is_private && !isOwner ? (
                 <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.bold }]}>
                   Private expense — only the amount is visible to family members and heads.
                 </Text>
@@ -181,6 +191,13 @@ export default function ExpenseDetailsScreen() {
                 <>
                   <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.bold }]}>
                     Category: {item.category_name ?? 'Uncategorised'}
+                  </Text>
+                  <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.medium }]}>
+                    Paid by:{' '}
+                    {(item.paid_by ?? item.user_id) === user?.id
+                      ? 'You'
+                      : members.find((m) => m.user_id === (item.paid_by ?? item.user_id))
+                          ?.profile_name ?? item.owner_name}
                   </Text>
                   {item.payment_method ? (
                     <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.regular }]}>
@@ -192,11 +209,56 @@ export default function ExpenseDetailsScreen() {
                       Note: {item.note}
                     </Text>
                   ) : null}
+                  {(() => {
+                    const shares = sharesByTxId.get(item.id) ?? [];
+                    if (shares.length < 2) return null;
+                    return (
+                      <View
+                        style={{
+                          marginTop: spacing.xs,
+                          paddingTop: spacing.sm,
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.border,
+                          gap: 6,
+                        }}
+                      >
+                        <Text style={[styles.label, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                          Family shares ({item.split_method === 'custom' ? 'Custom' : 'Equal'})
+                        </Text>
+                        {shares.map((s) => {
+                          const name =
+                            s.userId === user?.id
+                              ? 'You'
+                              : members.find((m) => m.user_id === s.userId)?.profile_name ?? 'Member';
+                          return (
+                            <View
+                              key={s.userId}
+                              style={{ flexDirection: 'row', justifyContent: 'space-between' }}
+                            >
+                              <Text style={[styles.meta, { color: colors.text, fontFamily: fonts.medium }]}>
+                                {name}
+                              </Text>
+                              <Text style={[styles.meta, { color: colors.primary, fontFamily: fonts.bold }]}>
+                                {formatIndianCurrency(s.sharePaise)}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    );
+                  })()}
                 </>
               )}
-              <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.regular }]}>
-                Only the owner can edit or delete this entry.
-              </Text>
+              {!isOwner ? (
+                <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.regular }]}>
+                  Only the owner can edit or delete this entry.
+                </Text>
+              ) : null}
+              {isOwner && receiptUrl ? (
+                <Pressable onPress={() => setViewerOpen(true)}>
+                  <Image source={{ uri: receiptUrl }} style={styles.receiptImage} />
+                </Pressable>
+              ) : null}
             </View>
           </Card>
         ) : (
