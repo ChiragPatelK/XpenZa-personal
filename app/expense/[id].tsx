@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -54,6 +54,7 @@ export default function ExpenseDetailsScreen() {
     getTransactionCaptures,
     splitTransaction,
     splitExistingExpense,
+    saveVendorRule,
     approveFlagged,
     rejectFlagged,
   } = useExpenses();
@@ -78,6 +79,11 @@ export default function ExpenseDetailsScreen() {
   );
   const [customShareInputs, setCustomShareInputs] = useState<Record<string, string>>({});
   const [savingSplit, setSavingSplit] = useState(false);
+  const [vendorSheetOpen, setVendorSheetOpen] = useState(false);
+  const [vendorMatchText, setVendorMatchText] = useState(item?.note ?? '');
+  const [vendorDisplayName, setVendorDisplayName] = useState(item?.note ?? '');
+  const [vendorCatId, setVendorCatId] = useState(item?.category_id ?? '');
+  const [savingVendor, setSavingVendor] = useState(false);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [captures, setCaptures] = useState<Capture[]>([]);
@@ -156,6 +162,8 @@ export default function ExpenseDetailsScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <ScrollView
+        style={{ flex: 1 }}
+        nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scroll,
@@ -222,6 +230,18 @@ export default function ExpenseDetailsScreen() {
                     onPress={() => {
                       setSplitPayerId(item.paid_by ?? item.user_id);
                       setSplitModalOpen(true);
+                    }}
+                  />
+                ) : null}
+                {isOwner && !item.is_private && item.type === 'expense' ? (
+                  <Button
+                    label="Remember vendor"
+                    variant="secondary"
+                    onPress={() => {
+                      setVendorMatchText(item.note ?? '');
+                      setVendorDisplayName(item.note ?? '');
+                      setVendorCatId(item.category_id || categories[0]?.id || '');
+                      setVendorSheetOpen(true);
                     }}
                   />
                 ) : null}
@@ -696,6 +716,94 @@ export default function ExpenseDetailsScreen() {
                 </View>
               );
             })()}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+      <Modal
+        visible={vendorSheetOpen}
+        animationType="slide"
+        onRequestClose={() => setVendorSheetOpen(false)}
+      >
+        <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+          <View style={[styles.headerRow, { padding: spacing.lg, justifyContent: 'space-between' }]}>
+            <Pressable onPress={() => setVendorSheetOpen(false)}>
+              <Text style={[styles.label, { color: colors.textMuted, fontFamily: fonts.semibold }]}>
+                Cancel
+              </Text>
+            </Pressable>
+            <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold, fontSize: 18 }]}>
+              Vendor memory
+            </Text>
+            <View style={{ width: 52 }} />
+          </View>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+            <Input
+              label="Raw text / UPI ID to match"
+              placeholder="e.g. yash@okhdfc"
+              value={vendorMatchText}
+              onChangeText={setVendorMatchText}
+            />
+            <Input
+              label="Clean vendor name"
+              placeholder="e.g. Yash"
+              value={vendorDisplayName}
+              onChangeText={setVendorDisplayName}
+            />
+            <Text style={[styles.label, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+              Auto-assign category
+            </Text>
+            <View style={styles.wrapRow}>
+              {categories.map((cat) => (
+                <Chip
+                  key={`vcat-${cat.id}`}
+                  label={cat.name}
+                  selected={(vendorCatId || categories[0]?.id) === cat.id}
+                  onPress={() => setVendorCatId(cat.id)}
+                />
+              ))}
+            </View>
+            <Button
+              label={savingVendor ? 'Saving…' : 'Save & remember for future'}
+              variant="primary"
+              fullWidth
+              loading={savingVendor}
+              disabled={savingVendor}
+              onPress={async () => {
+                const match = vendorMatchText.trim();
+                const cleanName = vendorDisplayName.trim() || match;
+                const cat = vendorCatId || categories[0]?.id || '';
+                if (!item || !match || !cat) {
+                  setToast({ message: 'Enter text to match and select a category', tone: 'red' });
+                  return;
+                }
+                setSavingVendor(true);
+                try {
+                  const rRes = await saveVendorRule(match, null, cat);
+                  if (rRes.error) {
+                    setToast({ message: rRes.error, tone: 'red' });
+                    return;
+                  }
+                  const uRes = await updateExpense(item.id, {
+                    amountPaise: amountNumberToPaise(item.amount),
+                    categoryId: cat,
+                    occurredAtIso: item.occurred_at,
+                    paymentMethod: item.payment_method ?? undefined,
+                    note: cleanName,
+                    isPrivate: item.is_private,
+                  });
+                  if (uRes.error) {
+                    setToast({ message: uRes.error, tone: 'red' });
+                    return;
+                  }
+                  setNote(cleanName);
+                  setCategoryId(cat);
+                  setVendorSheetOpen(false);
+                  setToast({ message: `Remembered "${match}" → ${cleanName}`, tone: 'green' });
+                } finally {
+                  setSavingVendor(false);
+                }
+              }}
+            />
           </ScrollView>
         </SafeAreaView>
       </Modal>

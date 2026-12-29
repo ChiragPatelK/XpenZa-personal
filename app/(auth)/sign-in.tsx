@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams } from 'expo-router';
 import { Eye, EyeOff, KeyRound, LogIn, Mail, UserPlus } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { validateEmail, validateName, validatePassword } from '../../src/auth/validation';
@@ -10,12 +11,15 @@ import { useTheme } from '../../src/theme/ThemeProvider';
 type AuthMode = 'login' | 'signup' | 'forgot';
 
 export default function SignInScreen() {
+  const { mode: initialModeParam } = useLocalSearchParams<{ mode?: string }>();
   const { theme } = useTheme();
   const { colors, fonts, spacing } = theme;
   const { signInWithEmail, signUpWithEmail, sendPasswordReset, signInWithGoogle, isConfigured } =
     useAuth();
 
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [mode, setMode] = useState<AuthMode>(
+    initialModeParam === 'signup' ? 'signup' : 'login'
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -201,13 +205,6 @@ export default function SignInScreen() {
               testID="mode-signup"
               onPress={() => switchMode('signup')}
             />
-            <Chip
-              label="Reset"
-              selected={mode === 'forgot'}
-              tone="pink"
-              testID="mode-forgot"
-              onPress={() => switchMode('forgot')}
-            />
           </View>
 
           <Card tone="surface">
@@ -285,6 +282,29 @@ export default function SignInScreen() {
                 }
                 onPress={handleSubmit}
               />
+
+              {mode === 'login' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  testID="forgot-password-link"
+                  onPress={() => switchMode('forgot')}
+                  style={{ alignSelf: 'center', paddingVertical: 4 }}
+                >
+                  <Text style={{ color: colors.primary, fontFamily: fonts.semibold, fontSize: 14 }}>
+                    Forgot password?
+                  </Text>
+                </Pressable>
+              ) : mode === 'forgot' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => switchMode('login')}
+                  style={{ alignSelf: 'center', paddingVertical: 4 }}
+                >
+                  <Text style={{ color: colors.primary, fontFamily: fonts.semibold, fontSize: 14 }}>
+                    Back to Log in
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </Card>
 

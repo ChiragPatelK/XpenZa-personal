@@ -79,6 +79,7 @@ function RootStack() {
 
     const inAuthGroup = segments[0] === '(auth)';
     const inJoinRoute = segments[0] === 'join';
+    const inFeaturesRoute = segments[0] === 'features';
 
     if (isRecovery) {
       if (segments[1] !== 'reset-password') {
@@ -87,8 +88,8 @@ function RootStack() {
       return;
     }
 
-    if (!session && !inAuthGroup) {
-      router.replace('/(auth)/sign-in');
+    if (!session && !inAuthGroup && !inFeaturesRoute) {
+      router.replace('/features');
       return;
     }
 
@@ -129,32 +130,69 @@ function RootStack() {
     <>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="features" options={{ headerShown: false }} />
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="join/[code]" options={{ headerShown: false }} />
         <Stack.Screen
           name="expense/add"
-          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+          options={{
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.68, 0.96],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+          }}
         />
         <Stack.Screen
           name="expense/text"
-          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+          options={{
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.62, 0.94],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+          }}
         />
         <Stack.Screen
           name="expense/bill"
-          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+          options={{
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.68, 0.96],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+          }}
         />
         <Stack.Screen
           name="expense/screenshot"
-          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+          options={{
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.68, 0.96],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+          }}
         />
         <Stack.Screen
           name="expense/sms"
-          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+          options={{
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.68, 0.96],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+          }}
         />
         <Stack.Screen
           name="expense/statement"
-          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+          options={{
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.68, 0.96],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+          }}
         />
         <Stack.Screen name="expense/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />

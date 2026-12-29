@@ -118,8 +118,8 @@ describe('Neo-brutalist reusable components', () => {
       </>
     );
 
-    await fireEvent.press(getByText('Expense'));
-    expect(onSelectAction).toHaveBeenCalledWith('cash', 'Expense');
+    await fireEvent.press(getByText('Manual'));
+    expect(onSelectAction).toHaveBeenCalledWith('cash', 'Manual');
     expect(getByText('Split')).toBeTruthy();
     expect(getByText('Private')).toBeTruthy();
     expect(getByText('Scan bill')).toBeTruthy();

@@ -40,7 +40,7 @@ interface QuickActionDef {
 }
 
 const ROW_1: QuickActionDef[] = [
-  { key: 'cash', label: 'Expense', icon: (c) => <Banknote size={20} color={c} strokeWidth={2} /> },
+  { key: 'cash', label: 'Manual', icon: (c) => <Banknote size={20} color={c} strokeWidth={2} /> },
   { key: 'split', label: 'Split', icon: (c) => <Split size={20} color={c} strokeWidth={2} /> },
   { key: 'private', label: 'Private', icon: (c) => <Lock size={20} color={c} strokeWidth={2} /> },
 ];

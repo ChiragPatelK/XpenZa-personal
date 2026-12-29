@@ -55,6 +55,9 @@ interface ExpensesContextValue {
   loading: boolean;
   loadError: string | null;
   lastDeleted: ExpenseListItem | null;
+  demoMode: boolean;
+  enableDemoMode: () => void;
+  disableDemoMode: () => void;
   refreshExpenses: () => Promise<void>;
   addExpense: (input: SaveExpenseInput) => Promise<SaveExpenseResult>;
   updateExpense: (
@@ -150,6 +153,8 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastDeleted, setLastDeleted] = useState<ExpenseListItem | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoBaseMs, setDemoBaseMs] = useState(0);
   const refreshSeqRef = useRef(0);
 
   const refreshExpenses = useCallback(async () => {
@@ -239,7 +244,51 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [refreshExpenses]);
 
+  const demoTransactions = useMemo<ExpenseListItem[]>(() => {
+    if (!demoMode || !user || !family || demoBaseMs <= 0) return [];
+    const foodCat = categories.find((c) => c.name.toLowerCase() === 'food') ?? categories[0];
+    const fuelCat = categories.find((c) => c.name.toLowerCase() === 'fuel') ?? categories[0];
+    const grocCat = categories.find((c) => c.name.toLowerCase() === 'groceries') ?? categories[0];
+    const shopCat = categories.find((c) => c.name.toLowerCase() === 'shopping') ?? categories[0];
+    const now = demoBaseMs;
+    const samples = [
+      { id: 'demo-1', daysAgo: 0, amount: 420, cat: foodCat, note: 'Zomato Dinner', pm: 'UPI' },
+      { id: 'demo-2', daysAgo: 1, amount: 1500, cat: fuelCat, note: 'IndianOil Petrol', pm: 'UPI' },
+      { id: 'demo-3', daysAgo: 2, amount: 2350.5, cat: grocCat, note: 'DMart Groceries', pm: 'Card' },
+      { id: 'demo-4', daysAgo: 4, amount: 1899, cat: shopCat, note: 'Amazon Order', pm: 'UPI' },
+      { id: 'demo-5', daysAgo: 7, amount: 640, cat: foodCat, note: 'Swiggy Lunch', pm: 'UPI' },
+      { id: 'demo-6', daysAgo: 14, amount: 980, cat: grocCat, note: 'BigBasket', pm: 'UPI' },
+      { id: 'demo-7', daysAgo: 35, amount: 1200, cat: fuelCat, note: 'HPCL Fuel', pm: 'Card' },
+      { id: 'demo-8', daysAgo: 62, amount: 2100, cat: shopCat, note: 'Myntra', pm: 'UPI' },
+    ];
+    return samples.map((s) => ({
+      id: s.id,
+      client_id: s.id,
+      user_id: user.id,
+      family_id: family.id,
+      type: 'expense',
+      amount: s.amount,
+      occurred_at: new Date(now - s.daysAgo * 86400000).toISOString(),
+      vendor_id: null,
+      category_id: s.cat?.id ?? null,
+      payment_method: s.pm,
+      note: s.note,
+      is_private: false,
+      status: 'confirmed',
+      refund_of_id: null,
+      paid_by: user.id,
+      split_method: 'none',
+      deleted_at: null,
+      created_at: new Date(now - s.daysAgo * 86400000).toISOString(),
+      category_name: s.cat?.name ?? 'Other',
+      owner_name: 'You',
+    }));
+  }, [demoMode, demoBaseMs, user, family, categories]);
+
   const expenses = useMemo<ExpenseListItem[]>(() => {
+    if (demoMode && demoTransactions.length > 0) {
+      return demoTransactions;
+    }
     const catMap = new Map(categories.map((c) => [c.id, c.name]));
     const memberMap = new Map(members.map((m) => [m.user_id, m.profile_name]));
 
@@ -274,7 +323,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     }));
 
     return [...pendingItems, ...syncedItems];
-  }, [rawTransactions, offlineQueue, categories, members, user?.id]);
+  }, [demoMode, demoTransactions, rawTransactions, offlineQueue, categories, members, user?.id]);
 
   const sharesByTxId = useMemo(() => {
     const map = new Map<string, ShareAllocation[]>();
@@ -312,13 +361,18 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
           }
         : null;
       try {
+        const noteLower = (input.note ?? '').trim().toLowerCase();
+        const matchedRule = noteLower
+          ? vendorRules.find((r) => noteLower.includes(r.match_text.trim().toLowerCase()))
+          : undefined;
+        const resolvedCategoryId = matchedRule?.category_id ?? input.categoryId;
         const amountStr = paiseToAmountString(input.amountPaise);
         const clientId = input.clientId || generateClientUuid();
         const { data, error } = isSplit
           ? await supabase.rpc('save_shared_expense', {
               p_client_id: clientId,
               p_amount: amountStr,
-              p_category_id: input.categoryId,
+              p_category_id: resolvedCategoryId,
               p_occurred_at: input.occurredAtIso,
               p_payment_method: input.paymentMethod ?? null,
               p_note: input.note ?? null,
@@ -332,7 +386,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
           : await supabase.rpc('save_manual_expense', {
               p_client_id: clientId,
               p_amount: amountStr,
-              p_category_id: input.categoryId,
+              p_category_id: resolvedCategoryId,
               p_occurred_at: input.occurredAtIso,
               p_payment_method: input.paymentMethod ?? null,
               p_note: input.note ?? null,
@@ -429,7 +483,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
         return { id: null, error: formatAuthError(err) };
       }
     },
-    [user, family, refreshExpenses]
+    [user, family, refreshExpenses, vendorRules]
   );
 
   const updateExpense = useCallback(
@@ -989,6 +1043,12 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       loading,
       loadError,
       lastDeleted,
+      demoMode,
+      enableDemoMode: () => {
+        setDemoBaseMs(Date.now());
+        setDemoMode(true);
+      },
+      disableDemoMode: () => setDemoMode(false),
       refreshExpenses,
       addExpense,
       updateExpense,
@@ -1022,6 +1082,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       loading,
       loadError,
       lastDeleted,
+      demoMode,
       refreshExpenses,
       addExpense,
       updateExpense,

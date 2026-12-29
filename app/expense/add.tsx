@@ -413,9 +413,11 @@ export default function AddExpenseScreen() {
       ) : null}
 
       <ScrollView
+        style={{ flex: 1 }}
+        nestedScrollEnabled
         contentContainerStyle={[
           styles.scroll,
-          { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+          { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },
         ]}
         keyboardShouldPersistTaps="handled"
       >

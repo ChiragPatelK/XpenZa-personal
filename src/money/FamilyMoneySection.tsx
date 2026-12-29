@@ -217,33 +217,6 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
     <View style={{ gap: spacing.lg }}>
       <Card tone="surface">
         <View style={{ gap: spacing.md }}>
-          <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-            Income &amp; Allowance
-          </Text>
-          <View style={styles.rowGap}>
-            <Button
-              label="Add Income"
-              variant="green"
-              icon={<ArrowDownLeft size={18} color={colors.onAccent} strokeWidth={2.5} />}
-              onPress={() => setIncomeOpen(true)}
-            />
-            {otherMembers.length > 0 ? (
-              <Button
-                label="Send Allowance"
-                variant="blue"
-                icon={<Send size={18} color={colors.onAccent} strokeWidth={2.5} />}
-                onPress={() => {
-                  setAllowanceRecipient(otherMembers[0].user_id);
-                  setAllowanceOpen(true);
-                }}
-              />
-            ) : null}
-          </View>
-        </View>
-      </Card>
-
-      <Card tone="surface">
-        <View style={{ gap: spacing.md }}>
           <View style={styles.headerBetween}>
             <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
               Lending
@@ -377,19 +350,6 @@ export function FamilyMoneySection({ userId, myRole, members, onToast }: Props) 
           <Input label="Amount (₹)" value={incomeAmount} onChangeText={setIncomeAmount} keyboardType="decimal-pad" placeholder="e.g. 45000" />
           <Input label="Source / Note" value={incomeNote} onChangeText={setIncomeNote} placeholder="e.g. Monthly Salary" />
           <Button label="Save Income" variant="green" fullWidth loading={busy} icon={<Banknote size={18} color={colors.onAccent} strokeWidth={2.5} />} onPress={() => void handleSaveIncome()} />
-        </View>
-      </BottomSheet>
-
-      <BottomSheet visible={allowanceOpen} title="Send Allowance" onClose={() => setAllowanceOpen(false)}>
-        <View style={{ gap: spacing.md }}>
-          <View style={styles.rowGap}>
-            {otherMembers.map((m) => (
-              <Chip key={m.user_id} label={m.profile_name} selected={allowanceRecipient === m.user_id} onPress={() => setAllowanceRecipient(m.user_id)} />
-            ))}
-          </View>
-          <Input label="Amount (₹)" value={allowanceAmount} onChangeText={setAllowanceAmount} keyboardType="decimal-pad" placeholder="e.g. 2000" />
-          <Input label="Note (optional)" value={allowanceNote} onChangeText={setAllowanceNote} placeholder="e.g. Weekly pocket money" />
-          <Button label="Send Allowance" variant="blue" fullWidth loading={busy} onPress={() => void handleSendAllowance()} />
         </View>
       </BottomSheet>
 

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Database, FileSpreadsheet, HelpCircle, LogOut, MessageSquare, Moon, Sun, Trash2, User } from 'lucide-react-native';
+import { ArrowLeft, Database, FileSpreadsheet, HelpCircle, LogOut, MessageSquare, Moon, Sparkles, Sun, Trash2, User } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { BottomSheet, Button, Card, Toast } from '../src/components';
 import { useExpenses } from '../src/expenses/ExpensesProvider';
@@ -16,36 +16,23 @@ export default function SettingsScreen() {
   const { colors, fonts, spacing } = theme;
   const { user, profile, signOut } = useAuth();
   const { family, myRole } = useFamily();
-  const { refreshExpenses } = useExpenses();
+  const { demoMode, enableDemoMode, disableDemoMode, refreshExpenses } = useExpenses();
   const [busy, setBusy] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
 
   const handleSeedDemo = async () => {
-    if (!__DEV__) return;
-    setBusy(true);
-    try {
-      const { data, error } = await supabase.rpc('seed_demo_data');
-      if (error) setToast({ message: error.message, tone: 'red' });
-      else {
-        await refreshExpenses();
-        setToast({ message: `Loaded ${(data as { inserted?: number })?.inserted ?? 0} demo expenses`, tone: 'green' });
-      }
-    } finally {
-      setBusy(false);
-    }
+    enableDemoMode();
+    setToast({ message: 'Demo preview loaded! Switch back anytime in Settings.', tone: 'green' });
   };
 
   const handleResetDemo = async () => {
-    if (!__DEV__) return;
+    disableDemoMode();
     setBusy(true);
     try {
-      const { data, error } = await supabase.rpc('reset_demo_data');
-      if (error) setToast({ message: error.message, tone: 'red' });
-      else {
-        await refreshExpenses();
-        setToast({ message: `Removed ${(data as { deleted?: number })?.deleted ?? 0} demo expenses`, tone: 'green' });
-      }
+      await supabase.rpc('reset_demo_data');
+      await refreshExpenses();
+      setToast({ message: 'Returned to your real family data', tone: 'green' });
     } finally {
       setBusy(false);
     }
@@ -123,6 +110,14 @@ export default function SettingsScreen() {
               onPress={() => router.push('/expense/sms')}
             />
             <Button
+              label="Explore XpenZa Features"
+              variant="surface"
+              fullWidth
+              testID="settings-features-button"
+              icon={<Sparkles size={18} color={colors.primary} strokeWidth={2} />}
+              onPress={() => router.push('/features')}
+            />
+            <Button
               label="Export PDF / CSV Reports"
               variant="blue"
               fullWidth
@@ -130,25 +125,23 @@ export default function SettingsScreen() {
               icon={<FileSpreadsheet size={18} color={colors.onAccent} strokeWidth={2} />}
               onPress={() => router.push('/reports')}
             />
-            {__DEV__ ? (
-              <>
-                <Button
-                  label="Load 3-Month Demo Data (Dev)"
-                  variant="surface"
-                  fullWidth
-                  loading={busy}
-                  icon={<Database size={18} color={colors.text} strokeWidth={2} />}
-                  onPress={() => void handleSeedDemo()}
-                />
-                <Button
-                  label="Reset Demo Data (Dev)"
-                  variant="surface"
-                  fullWidth
-                  loading={busy}
-                  icon={<Trash2 size={18} color={colors.text} strokeWidth={2} />}
-                  onPress={() => void handleResetDemo()}
-                />
-              </>
+            <Button
+              label={demoMode ? 'Demo Preview Active' : 'Load Demo Data (Preview)'}
+              variant={demoMode ? 'green' : 'surface'}
+              fullWidth
+              loading={busy}
+              icon={<Database size={18} color={demoMode ? colors.onAccent : colors.text} strokeWidth={2} />}
+              onPress={() => void handleSeedDemo()}
+            />
+            {demoMode ? (
+              <Button
+                label="Exit Demo Preview"
+                variant="red"
+                fullWidth
+                loading={busy}
+                icon={<Trash2 size={18} color={colors.onAccent} strokeWidth={2} />}
+                onPress={() => void handleResetDemo()}
+              />
             ) : null}
             <Button
               label="App Onboarding Tour"
