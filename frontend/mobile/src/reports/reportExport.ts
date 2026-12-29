@@ -94,8 +94,7 @@ th{background:#FFD600}
 <h1>XpenZa Monthly Report — ${label}</h1>
 <div>Family: ${familyName}</div>
 <div class="box">
-  <strong>Net Spend:</strong> ₹${(totals.netExpensePaise / 100).toFixed(2)} &nbsp;|&nbsp;
-  <strong>Income:</strong> ₹${(totals.incomePaise / 100).toFixed(2)}
+  <strong>Total Spending:</strong> ₹${(totals.netExpensePaise / 100).toFixed(2)}
 </div>
 <table>
   <thead><tr><th>Date (IST)</th><th>Member</th><th>Type</th><th>Category</th><th>Note</th><th>Amount</th></tr></thead>

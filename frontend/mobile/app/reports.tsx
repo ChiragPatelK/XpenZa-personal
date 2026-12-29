@@ -69,7 +69,6 @@ export default function ReportsScreen() {
     return {
       count: rows.length,
       netSpend: totals.netExpensePaise / 100,
-      income: totals.incomePaise / 100,
       categoriesBreakdown,
     };
   }, [expenses, period]);
@@ -130,9 +129,7 @@ export default function ReportsScreen() {
                     Summary ({preview.count} entries)
                   </Text>
                   <Text style={[styles.previewSub, { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.medium }]}>
-                    Net Spend: ₹{preview.netSpend.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    {' · '}
-                    Income: ₹{preview.income.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    Total Spending: ₹{preview.netSpend.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </Text>
                   {preview.categoriesBreakdown.length > 0 ? (
                     <Text style={[styles.previewSub, { color: 'rgba(255,255,255,0.75)', fontFamily: fonts.regular }]}>

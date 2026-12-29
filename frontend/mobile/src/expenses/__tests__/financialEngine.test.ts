@@ -5,9 +5,14 @@ import {
   calculateFamilySpendingPaise,
   calculateMemberContributions,
   calculatePersonalBreakdown,
+  calculatePersonalSpendingPaise,
   calculateRefundAllocations,
   formatIndianCurrency,
+  getCategorySpending,
+  getMerchantSpending,
+  getMonthlyDailyHeatmap,
   getNoSpendDays,
+  getPaymentMethodSpending,
   getRecurringExpenses,
   validateCustomSplit,
   type ShareAllocation,
@@ -169,5 +174,138 @@ describe('Phase 2 Financial Splitting Engine', () => {
     expect(rec.length).toBe(1);
     expect(rec[0].frequency).toBe('monthly');
     expect(rec[0].avgAmountPaise).toBe(99900);
+  });
+});
+
+describe('V2.3 Required Financial Reconciliation Fixture (Chirag, Bhavy, Priya)', () => {
+  const tx1 = makeTx({
+    id: 'tx-split-900',
+    user_id: 'chirag',
+    amount: 900,
+    note: 'Spice Garden',
+    category_id: 'cat-food',
+    category_name: 'Food',
+    payment_method: 'UPI',
+    occurred_at: '2026-12-10T20:00:00+05:30',
+  });
+  const tx2 = makeTx({
+    id: 'tx-bhavy-600',
+    user_id: 'bhavy',
+    amount: 600,
+    note: 'Kirana',
+    category_id: 'cat-groc',
+    category_name: 'Groceries',
+    payment_method: 'Card',
+    occurred_at: '2026-12-12T11:00:00+05:30',
+  });
+  const tx3 = makeTx({
+    id: 'tx-priya-priv-400',
+    user_id: 'priya',
+    amount: 400,
+    note: 'Gift',
+    category_id: 'cat-gift',
+    category_name: 'Gift',
+    is_private: true,
+    payment_method: 'UPI',
+    occurred_at: '2026-12-14T15:00:00+05:30',
+  });
+  const shares = new Map<string, ShareAllocation[]>([
+    [
+      'tx-split-900',
+      [
+        { userId: 'chirag', sharePaise: 30000 },
+        { userId: 'bhavy', sharePaise: 30000 },
+        { userId: 'priya', sharePaise: 30000 },
+      ],
+    ],
+  ]);
+  const txs = [tx1, tx2, tx3];
+  const members = [
+    { user_id: 'chirag', profile_name: 'Chirag' },
+    { user_id: 'bhavy', profile_name: 'Bhavy' },
+    { user_id: 'priya', profile_name: 'Priya' },
+  ];
+
+  test('26.1 reconciles Family, Personal, Paid, Merchant, Payment Method, and Category totals', () => {
+    expect(calculateFamilySpendingPaise(txs, '2026-12')).toBe(150000);
+    expect(calculatePersonalSpendingPaise(txs, shares, 'chirag', '2026-12')).toBe(30000);
+    expect(calculatePersonalSpendingPaise(txs, shares, 'bhavy', '2026-12')).toBe(90000);
+    expect(calculatePersonalSpendingPaise(txs, shares, 'priya', '2026-12')).toBe(70000);
+
+    const contribs = calculateMemberContributions(txs, shares, members, '2026-12');
+    expect(contribs.find((c) => c.userId === 'chirag')?.paidPaise).toBe(90000);
+    expect(contribs.find((c) => c.userId === 'bhavy')?.paidPaise).toBe(60000);
+    expect(contribs.find((c) => c.userId === 'priya')?.paidPaise).toBe(0);
+
+    // Merchant analytics: Chirag's personal Spice Garden spending is ₹300 (allocated), not ₹900
+    const famMerch = getMerchantSpending(txs, 'family', 'chirag', '2026-12', shares);
+    expect(famMerch.find((m) => m.merchant === 'Spice Garden')?.paise).toBe(90000);
+    const chiragMerch = getMerchantSpending(txs, 'personal', 'chirag', '2026-12', shares);
+    expect(chiragMerch.find((m) => m.merchant === 'Spice Garden')?.paise).toBe(30000);
+
+    // Payment method analytics: Chirag's personal UPI allocated is ₹300, paid is ₹900
+    const chiragUpiAlloc = getPaymentMethodSpending(txs, 'personal', 'chirag', '2026-12', shares, txs, 'allocated');
+    expect(chiragUpiAlloc.find((p) => p.method === 'UPI')?.paise).toBe(30000);
+    const chiragUpiPaid = getPaymentMethodSpending(txs, 'personal', 'chirag', '2026-12', shares, txs, 'paid');
+    expect(chiragUpiPaid.find((p) => p.method === 'UPI')?.paise).toBe(90000);
+
+    // Personal category analytics preserves Priya's own private category identity
+    const priyaCats = getCategorySpending(txs, shares, 'personal', 'priya', '2026-12');
+    expect(priyaCats.find((c) => c.categoryName === 'Gift')?.paise).toBe(40000);
+  });
+
+  test('26.2 reconciles ₹300 refund on ₹900 shared expense (same month & cross-period)', () => {
+    const refundSameMonth = makeTx({
+      id: 'tx-refund-300',
+      user_id: 'chirag',
+      type: 'refund',
+      amount: 300,
+      refund_of_id: 'tx-split-900',
+      note: 'Spice Garden refund',
+      category_id: 'cat-food',
+      category_name: 'Food',
+      payment_method: 'UPI',
+      occurred_at: '2026-12-16T10:00:00+05:30',
+    });
+    const withRefund = [...txs, refundSameMonth];
+    expect(calculateFamilySpendingPaise(withRefund, '2026-12')).toBe(120000);
+    expect(calculatePersonalSpendingPaise(withRefund, shares, 'chirag', '2026-12')).toBe(20000);
+    expect(calculatePersonalSpendingPaise(withRefund, shares, 'bhavy', '2026-12')).toBe(80000);
+    expect(calculatePersonalSpendingPaise(withRefund, shares, 'priya', '2026-12')).toBe(60000);
+
+    // Cross-period: original ₹900 on 2026-11-28, refund ₹300 on 2026-12-03
+    const novSplit = makeTx({ ...tx1, id: 'nov-split', occurred_at: '2026-11-28T20:00:00+05:30' });
+    const decRefund = makeTx({
+      id: 'dec-refund',
+      user_id: 'chirag',
+      type: 'refund',
+      amount: 300,
+      refund_of_id: 'nov-split',
+      note: '',
+      category_id: 'cat-food',
+      category_name: 'Food',
+      payment_method: 'UPI',
+      occurred_at: '2026-12-03T10:00:00+05:30',
+    });
+    const crossShares = new Map<string, ShareAllocation[]>([
+      [
+        'nov-split',
+        [
+          { userId: 'chirag', sharePaise: 30000 },
+          { userId: 'bhavy', sharePaise: 30000 },
+          { userId: 'priya', sharePaise: 30000 },
+        ],
+      ],
+    ]);
+    const allCross = [novSplit, decRefund];
+    const decSlice = [decRefund];
+    // Passing allCross ensures Dec refund finds Nov parent and reduces Chirag's breakdown by ₹100
+    const bd = calculatePersonalBreakdown(decSlice, crossShares, 'chirag', '2026-12', allCross);
+    expect(bd.refundReductionPaise).toBe(10000);
+
+    // Single-pass heatmap produces accurate daily buckets
+    const hm = getMonthlyDailyHeatmap(txs, shares, '2026-12', 'family', 'chirag');
+    expect(hm.get('2026-12-10')?.paise).toBe(90000);
+    expect(hm.get('2026-12-14')).toBeUndefined(); // Priya's private entry excluded from family heatmap
   });
 });

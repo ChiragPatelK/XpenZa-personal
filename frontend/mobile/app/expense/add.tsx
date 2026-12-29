@@ -505,7 +505,12 @@ export default function AddExpenseScreen() {
           >
             <View style={styles.compactLeft}>
               {effectiveCategory ? (
-                <CategoryIconBadge categoryName={effectiveCategory.name} size={28} />
+                <CategoryIconBadge
+                  categoryName={effectiveCategory.name}
+                  iconName={effectiveCategory.icon}
+                  customColor={effectiveCategory.color}
+                  size={28}
+                />
               ) : (
                 <Tag size={18} color={colors.primary} />
               )}

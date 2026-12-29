@@ -1,6 +1,6 @@
 import type { ExpenseListItem } from '../../expenses/ExpensesProvider';
 import type { ShareAllocation } from '../../expenses/financialEngine';
-import { answerFinancialQuestion, type AiContextSnapshot } from '../aiQueryEngine';
+import { answerFinancialQuestion, parseIndianQueryAmountPaise, type AiContextSnapshot } from '../aiQueryEngine';
 
 jest.mock('../../lib/supabase', () => ({ supabase: {} }));
 
@@ -100,5 +100,45 @@ describe('AI Financial Query Engine (V2.1/V2.2)', () => {
     const second = answerFinancialQuestion('And last month?', snap, first?.nextContext);
     expect(second?.answer).toContain('Food');
     expect(second?.answer).toContain('last month');
+  });
+
+  test('26.3 Private scope isolation in Family AI queries (₹500 family vs ₹5,000 own private)', () => {
+    const privSnap: AiContextSnapshot = {
+      ...snap,
+      expenses: [
+        makeTx({ id: 'fam-500', amount: 500, note: 'Groceries', is_private: false }),
+        makeTx({ id: 'priv-5000', amount: 5000, note: 'Secret Gift', is_private: true, user_id: 'chirag' }),
+      ],
+    };
+
+    const totalFam = answerFinancialQuestion('How much did we spend this month?', privSnap);
+    expect(totalFam?.answer).toContain('₹500');
+    expect(totalFam?.answer).not.toContain('5,000');
+
+    const biggestFam = answerFinancialQuestion('What is our biggest expense?', privSnap);
+    expect(biggestFam?.answer).toContain('₹500');
+    expect(biggestFam?.answer).not.toContain('5,000');
+
+    const aboveFam = answerFinancialQuestion('Show expenses above ₹1,000', privSnap);
+    expect(aboveFam?.answer).toContain('No family expenses above ₹1,000');
+
+    const abovePersonal = answerFinancialQuestion('Show my personal expenses above ₹1,000', privSnap);
+    expect(abovePersonal?.answer).toContain('₹5,000');
+  });
+
+  test('parses Indian currency formats and avoids hijacking Bills category as upcoming reminders', () => {
+    expect(parseIndianQueryAmountPaise('₹1,000')).toBe(100000);
+    expect(parseIndianQueryAmountPaise('₹1,00,000')).toBe(10000000);
+    expect(parseIndianQueryAmountPaise('1.5 lakh')).toBe(15000000);
+    expect(parseIndianQueryAmountPaise('2k')).toBe(200000);
+
+    const billsSnap: AiContextSnapshot = {
+      ...snap,
+      categories: [...snap.categories, { id: 'cat-bills', family_id: null, name: 'Bills' }],
+      expenses: [makeTx({ id: 'b1', category_id: 'cat-bills', category_name: 'Bills', amount: 924 })],
+    };
+    const billsRes = answerFinancialQuestion('How much did we spend on Bills?', billsSnap);
+    expect(billsRes?.answer).toContain('₹924');
+    expect(billsRes?.answer).toContain('Bills');
   });
 });

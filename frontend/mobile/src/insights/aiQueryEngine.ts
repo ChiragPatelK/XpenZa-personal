@@ -8,7 +8,10 @@ import {
   formatIndianCurrency,
   getCategorySpending,
   getDailySpending,
+  getMerchantSpending,
+  getPaymentMethodSpending,
   getSpendingComparison,
+  resolvePersonalTxDeltaPaise,
   type ShareAllocation,
 } from '../expenses/financialEngine';
 import { getIstDateKey } from '../expenses/history';
@@ -120,6 +123,10 @@ function detectRange(
   if (/\b(today|aaj)\b/i.test(q)) {
     return { kind: 'today', startKey: todayKey, endKey: todayKey, monthKey: thisMonth, label: 'today' };
   }
+  if (/\b(last 30 days|30 days|past month)\b/i.test(q)) {
+    const startKey = getIstDateKey(new Date(Date.now() - 29 * 86400000));
+    return { kind: 'week', startKey, endKey: todayKey, monthKey: thisMonth, label: 'the last 30 days' };
+  }
   if (/\b(this week|last 7 days|7 days|hafte)\b/i.test(q)) {
     const startKey = getIstDateKey(new Date(Date.now() - 6 * 86400000));
     return { kind: 'week', startKey, endKey: todayKey, monthKey: thisMonth, label: 'the last 7 days' };
@@ -129,6 +136,23 @@ function detectRange(
   }
   if (/\b(this month|is mahine|iss mahine|current month)\b/i.test(q)) {
     return { kind: 'this_month', monthKey: thisMonth, label: 'this month' };
+  }
+
+  // Named month (e.g., "December me", "in Nov", "January 2026")
+  for (const [name, mNum] of Object.entries(MONTH_NAMES)) {
+    const re = new RegExp(`\\b${name}\\b(?:\\s+(20\\d{2}))?`, 'i');
+    const mMatch = q.match(re);
+    if (mMatch) {
+      const curYear = Number(thisMonth.slice(0, 4));
+      const curMonthNum = Number(thisMonth.slice(5, 7));
+      const yr = mMatch[1]
+        ? Number(mMatch[1])
+        : mNum > curMonthNum
+          ? curYear - 1
+          : curYear;
+      const mk = `${yr}-${String(mNum).padStart(2, '0')}`;
+      return { kind: 'custom_range', monthKey: mk, label: `in ${name[0].toUpperCase()}${name.slice(1)} ${yr}` };
+    }
   }
 
   if (prev?.range === 'last_month') {
@@ -167,6 +191,34 @@ function matchMember(
   return null;
 }
 
+/**
+ * Parse Indian currency strings like "1000", "1,000", "₹1,00,000", "1.5 lakh", "2k".
+ */
+export function parseIndianQueryAmountPaise(raw: string): number | null {
+  const cleaned = raw.trim().toLowerCase().replace(/^₹\s*/, '').replace(/,/g, '');
+  const m = cleaned.match(/^(\d+(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?$/i);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num < 0) return null;
+  const unit = (m[2] ?? '').toLowerCase();
+  const mult = unit === 'k' ? 1000 : unit.startsWith('la') ? 100000 : 1;
+  return Math.round(num * mult * 100);
+}
+
+function getScopedExpenseAmountPaise(
+  tx: ExpenseListItem,
+  scope: 'family' | 'personal',
+  snap: AiContextSnapshot,
+  txMap: Map<string, ExpenseListItem>
+): number {
+  if (tx.type !== 'expense' || tx.deleted_at || tx.is_demo || tx.status === 'flagged') return 0;
+  if (scope === 'family') {
+    return tx.is_private ? 0 : amountNumberToPaise(tx.amount);
+  }
+  const { delta } = resolvePersonalTxDeltaPaise(tx, snap.sharesByTxId, snap.userId, txMap);
+  return delta > 0 ? delta : 0;
+}
+
 export function answerFinancialQuestion(
   question: string,
   snap: AiContextSnapshot,
@@ -175,6 +227,18 @@ export function answerFinancialQuestion(
   const q = question.trim();
   if (!q) return null;
   const lower = q.toLowerCase();
+
+  // Follow-up: "Show those transactions"
+  if (/\b(show those|those transactions|view those|show them)\b/i.test(lower) && prevContext) {
+    const params: Record<string, string> = {};
+    if (prevContext.categoryId) params.categoryId = prevContext.categoryId;
+    if (prevContext.range === 'last_month') params.monthKey = getPreviousMonthKey(getIstMonthKey());
+    return {
+      answer: `Opening matching ${prevContext.categoryName ?? prevContext.scope ?? 'filtered'} transactions in Activity.`,
+      actions: [{ label: 'View matching expenses', pathname: '/(tabs)/activity', params }],
+      nextContext: prevContext,
+    };
+  }
 
   const isFollowUpOnly =
     /^(and\s+)?(last month|this month|yesterday|today)\??$/i.test(q) ||
@@ -194,6 +258,7 @@ export function answerFinancialQuestion(
       : null);
 
   const matchedMember = matchMember(lower, snap.members);
+  const txMap = new Map(snap.expenses.map((t) => [t.id, t]));
 
   // Filter transactions for the resolved period
   const periodTxs = snap.expenses.filter((tx) => {
@@ -206,8 +271,11 @@ export function answerFinancialQuestion(
     return dk.startsWith(range.monthKey);
   });
 
-  // 1. Upcoming bills
-  if (/\b(upcoming|bill|bills|reminder|due)\b/i.test(lower)) {
+  // 1. Upcoming bills (do not hijack "how much did we spend on Bills?")
+  if (
+    /\b(upcoming|reminder|reminders|due)\b/i.test(lower) &&
+    !/\b(spend|spent|kharch|kharcha|how much)\b/i.test(lower)
+  ) {
     const due = getUpcomingReminders(snap.reminders, 14);
     if (due.length === 0) {
       return {
@@ -228,7 +296,7 @@ export function answerFinancialQuestion(
   }
 
   // 2. Budget status / why over budget / remaining
-  if (/\b(budget|over budget|remaining|baki|limit|bacha)\b/i.test(lower)) {
+  if (/\b(budget|over budget|remaining|baki|limit|bacha|bache)\b/i.test(lower)) {
     const dash = computeBudgetDashboard({
       transactions: snap.expenses,
       budgets: snap.budgets,
@@ -236,6 +304,8 @@ export function answerFinancialQuestion(
       monthKey: range.monthKey,
       scope: snap.isHead && scope === 'family' ? 'family' : 'personal',
       currentUserId: snap.userId,
+      sharesByTxId: snap.sharesByTxId,
+      allTransactions: snap.expenses,
     });
     if (!dash.hasBudgets) {
       return {
@@ -265,10 +335,10 @@ export function answerFinancialQuestion(
 
   // 3. Who paid the most / Who spent the most / Member paid or share
   if (
-    /\b(who paid|kisne pay|top payer|most paid)\b/i.test(lower) ||
+    /\b(who paid|kisne pay|top payer|most paid|paisa kisne diya|kisne diya)\b/i.test(lower) ||
     (matchedMember && /\b(paid|pay|diya|kharch)\b/i.test(lower))
   ) {
-    const contribs = calculateMemberContributions(periodTxs, snap.sharesByTxId, snap.members);
+    const contribs = calculateMemberContributions(periodTxs, snap.sharesByTxId, snap.members, null, snap.expenses);
     if (matchedMember) {
       const c = contribs.find((m) => m.userId === matchedMember.user_id);
       if (!c) return null;
@@ -308,7 +378,7 @@ export function answerFinancialQuestion(
   }
 
   if (/\b(who spent|sabse zyada kharcha|top spender|kisne kiya)\b/i.test(lower)) {
-    const contribs = calculateMemberContributions(periodTxs, snap.sharesByTxId, snap.members);
+    const contribs = calculateMemberContributions(periodTxs, snap.sharesByTxId, snap.members, null, snap.expenses);
     const sorted = [...contribs].sort((a, b) => b.sharePaise - a.sharePaise);
     const top = sorted[0];
     if (!top || top.sharePaise === 0) {
@@ -325,9 +395,9 @@ export function answerFinancialQuestion(
     };
   }
 
-  // 4. What is my share of family expenses?
+  // 4. What is my share / Private expenses / Shared expenses
   if (/\b(my share|mera share)\b/i.test(lower)) {
-    const contribs = calculateMemberContributions(periodTxs, snap.sharesByTxId, snap.members);
+    const contribs = calculateMemberContributions(periodTxs, snap.sharesByTxId, snap.members, null, snap.expenses);
     const me = contribs.find((m) => m.userId === snap.userId);
     const paid = calculateAmountPaidPaise(periodTxs, snap.userId);
     return {
@@ -337,18 +407,70 @@ export function answerFinancialQuestion(
     };
   }
 
-  // 5. Compare this month with last month
+  if (/\b(private expenses?|my private)\b/i.test(lower)) {
+    const privTxs = periodTxs.filter((t) => t.type === 'expense' && t.is_private && t.user_id === snap.userId);
+    const total = privTxs.reduce((s, t) => s + amountNumberToPaise(t.amount), 0);
+    return {
+      answer: `You have ${privTxs.length} private expense${privTxs.length === 1 ? '' : 's'} ${range.label}, totaling ${formatIndianCurrency(total)}.`,
+      actions: [{ label: 'View Private', pathname: '/(tabs)/activity', params: { privateOnly: '1' } }],
+      nextContext: { scope: 'personal' },
+    };
+  }
+
+  if (/\b(shared expenses?|split expenses?)\b/i.test(lower)) {
+    const splitTxs = periodTxs.filter((t) => {
+      if (t.type !== 'expense' || t.is_private) return false;
+      const shares = snap.sharesByTxId.get(t.id);
+      return Boolean(shares && shares.some((s) => s.userId === snap.userId));
+    });
+    const myShareTotal = splitTxs.reduce((s, t) => s + getScopedExpenseAmountPaise(t, 'personal', snap, txMap), 0);
+    return {
+      answer: `You participated in ${splitTxs.length} shared expense${splitTxs.length === 1 ? '' : 's'} ${range.label}, with your share totaling ${formatIndianCurrency(myShareTotal)}.`,
+      actions: [{ label: 'View Shared', pathname: '/(tabs)/activity', params: { splitOnly: '1' } }],
+      nextContext: { scope: 'personal' },
+    };
+  }
+
+  // 5. Compare this month with last month / Which category increased the most
+  if (/\b(which category increased|category increased|increased the most)\b/i.test(lower)) {
+    const thisM = getIstMonthKey();
+    const lastM = getPreviousMonthKey(thisM);
+    const currCats = getCategorySpending(snap.expenses, snap.sharesByTxId, scope, snap.userId, thisM, snap.expenses);
+    const prevCats = getCategorySpending(snap.expenses, snap.sharesByTxId, scope, snap.userId, lastM, snap.expenses);
+    const prevMap = new Map(prevCats.map((c) => [c.categoryName, c.paise]));
+    let topInc: { name: string; diff: number; curr: number; prev: number } | null = null;
+    for (const c of currCats) {
+      const p = prevMap.get(c.categoryName) ?? 0;
+      const diff = c.paise - p;
+      if (diff > 0 && (!topInc || diff > topInc.diff)) {
+        topInc = { name: c.categoryName, diff, curr: c.paise, prev: p };
+      }
+    }
+    if (!topInc) {
+      return {
+        answer: `No category increased compared to last month (${scope} scope).`,
+        actions: [{ label: 'Open Spend Analysis', pathname: '/analytics' }],
+        nextContext: { scope },
+      };
+    }
+    return {
+      answer: `${topInc.name} increased the most vs last month: up ${formatIndianCurrency(topInc.diff)} (${formatIndianCurrency(topInc.curr)} vs ${formatIndianCurrency(topInc.prev)}).`,
+      actions: [{ label: 'Open Spend Analysis', pathname: '/analytics' }],
+      nextContext: { scope },
+    };
+  }
+
   if (/\b(compare|pichle mahine se|vs last month|more than last month)\b/i.test(lower)) {
     const thisM = getIstMonthKey();
     const lastM = getPreviousMonthKey(thisM);
     const currPaise =
       scope === 'family'
         ? calculateFamilySpendingPaise(snap.expenses, thisM)
-        : calculatePersonalSpendingPaise(snap.expenses, snap.sharesByTxId, snap.userId, thisM);
+        : calculatePersonalSpendingPaise(snap.expenses, snap.sharesByTxId, snap.userId, thisM, snap.expenses);
     const prevPaise =
       scope === 'family'
         ? calculateFamilySpendingPaise(snap.expenses, lastM)
-        : calculatePersonalSpendingPaise(snap.expenses, snap.sharesByTxId, snap.userId, lastM);
+        : calculatePersonalSpendingPaise(snap.expenses, snap.sharesByTxId, snap.userId, lastM, snap.expenses);
     const cmp = getSpendingComparison(currPaise, prevPaise);
     const pctNote =
       cmp.percentChange === null
@@ -361,54 +483,119 @@ export function answerFinancialQuestion(
     };
   }
 
-  // 6. Expenses above ₹X / Biggest expense
-  const aboveMatch = lower.match(/\b(?:above|over|more than|se zyada)\s*₹?\s*(\d+(?:\.\d{1,2})?)/i);
-  if (aboveMatch) {
-    const thresholdPaise = Math.round(Number(aboveMatch[1]) * 100);
-    const matches = periodTxs.filter(
-      (t) =>
-        t.type === 'expense' &&
-        (!t.is_private || t.user_id === snap.userId) &&
-        amountNumberToPaise(t.amount) > thresholdPaise
-    );
-    if (matches.length === 0) {
+  // 6. Expenses above / below ₹X & Biggest expense (strictly scope-aware)
+  const aboveMatch = lower.match(
+    /(?:above|over|more than|greater than|se zyada)\s*(₹?\s*[\d,]+(?:\.\d+)?(?:\s*(?:k|lakh|lakhs|lac|lacs))?)/i
+  );
+  const hindiAboveMatch = !aboveMatch
+    ? lower.match(/(₹?\s*[\d,]+(?:\.\d+)?(?:\s*(?:k|lakh|lakhs|lac|lacs))?)\s*se\s+zyada/i)
+    : null;
+  const aboveRaw = aboveMatch?.[1] ?? hindiAboveMatch?.[1];
+  if (aboveRaw) {
+    const thresholdPaise = parseIndianQueryAmountPaise(aboveRaw);
+    if (thresholdPaise !== null) {
+      const matches = periodTxs
+        .map((t) => ({ tx: t, amt: getScopedExpenseAmountPaise(t, scope, snap, txMap) }))
+        .filter((x) => x.amt > thresholdPaise);
+      if (matches.length === 0) {
+        return {
+          answer: `No ${scope} expenses above ${formatIndianCurrency(thresholdPaise)} were found ${range.label}.`,
+          actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
+          nextContext: { scope },
+        };
+      }
+      const total = matches.reduce((s, x) => s + x.amt, 0);
       return {
-        answer: `No expenses above ${formatIndianCurrency(thresholdPaise)} were found ${range.label}.`,
+        answer: `Found ${matches.length} ${scope} expense${matches.length > 1 ? 's' : ''} above ${formatIndianCurrency(thresholdPaise)} ${range.label}, totaling ${formatIndianCurrency(total)}.`,
+        actions: [
+          {
+            label: `View ${matches.length} matching`,
+            pathname: '/(tabs)/activity',
+            params: { minAmount: String(thresholdPaise / 100) },
+          },
+        ],
+        nextContext: { scope },
+      };
+    }
+  }
+
+  const belowMatch = lower.match(
+    /(?:below|under|less than|se kam)\s*(₹?\s*[\d,]+(?:\.\d+)?(?:\s*(?:k|lakh|lakhs|lac|lacs))?)/i
+  );
+  if (belowMatch) {
+    const thresholdPaise = parseIndianQueryAmountPaise(belowMatch[1]);
+    if (thresholdPaise !== null) {
+      const matches = periodTxs
+        .map((t) => ({ tx: t, amt: getScopedExpenseAmountPaise(t, scope, snap, txMap) }))
+        .filter((x) => x.amt > 0 && x.amt < thresholdPaise);
+      if (matches.length === 0) {
+        return {
+          answer: `No ${scope} expenses below ${formatIndianCurrency(thresholdPaise)} were found ${range.label}.`,
+          actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
+          nextContext: { scope },
+        };
+      }
+      const total = matches.reduce((s, x) => s + x.amt, 0);
+      return {
+        answer: `Found ${matches.length} ${scope} expense${matches.length > 1 ? 's' : ''} below ${formatIndianCurrency(thresholdPaise)} ${range.label}, totaling ${formatIndianCurrency(total)}.`,
         actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
         nextContext: { scope },
       };
     }
-    const total = matches.reduce((s, t) => s + amountNumberToPaise(t.amount), 0);
-    return {
-      answer: `Found ${matches.length} expense${matches.length > 1 ? 's' : ''} above ${formatIndianCurrency(thresholdPaise)} ${range.label}, totaling ${formatIndianCurrency(total)}.`,
-      actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
-      nextContext: { scope },
-    };
   }
 
   if (/\b(biggest|largest|highest expense|sabse bada)\b/i.test(lower)) {
-    const visible = periodTxs.filter(
-      (t) => t.type === 'expense' && (!t.is_private || t.user_id === snap.userId)
-    );
-    const top = [...visible].sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+    const candidates = periodTxs
+      .map((t) => ({ tx: t, amt: getScopedExpenseAmountPaise(t, scope, snap, txMap) }))
+      .filter((x) => x.amt > 0)
+      .sort((a, b) => b.amt - a.amt);
+    const top = candidates[0];
     if (!top) {
       return {
-        answer: `No expenses were recorded ${range.label}.`,
+        answer: `No ${scope} expenses were recorded ${range.label}.`,
         actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
         nextContext: { scope },
       };
     }
-    const label = top.note?.trim() || top.category_name || 'Expense';
+    const label = top.tx.note?.trim() || top.tx.category_name || 'Expense';
     return {
-      answer: `Your biggest expense ${range.label} was ${label} (${top.category_name ?? 'Other'}) for ${formatIndianCurrency(amountNumberToPaise(top.amount))} on ${getIstDateKey(top.occurred_at)}.`,
+      answer: `Your biggest ${scope} expense ${range.label} was ${label} (${top.tx.category_name ?? 'Other'}) for ${formatIndianCurrency(top.amt)} on ${getIstDateKey(top.tx.occurred_at)}.`,
       actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
       nextContext: { scope },
     };
   }
 
-  // 7. Category ranking ("Which category has the highest spending?")
+  // 7. Payment method / Merchant query
+  const pmMatch = lower.match(/\b(?:through|via|by|using|on)\s+(upi|cash|card|bank|netbanking)\b/i);
+  if (pmMatch) {
+    const methods = getPaymentMethodSpending(periodTxs, scope, snap.userId, null, snap.sharesByTxId, snap.expenses);
+    const target = pmMatch[1].toLowerCase();
+    const row = methods.find((m) => m.method.toLowerCase() === target);
+    const total = row?.paise ?? 0;
+    return {
+      answer: `${scope === 'family' ? 'Family' : 'Your personal'} spending via ${pmMatch[1].toUpperCase()} ${range.label} is ${formatIndianCurrency(total)}.`,
+      actions: [{ label: 'View Activity', pathname: '/(tabs)/activity', params: { paymentMethod: row?.method ?? pmMatch[1].toUpperCase() } }],
+      nextContext: { scope },
+    };
+  }
+
+  const atMatch = lower.match(/\bat\s+([a-z0-9][a-z0-9\s&'.-]{1,30})/i);
+  if (atMatch && !matchedCat) {
+    const queryMerch = atMatch[1].trim().toLowerCase();
+    const merchants = getMerchantSpending(periodTxs, scope, snap.userId, null, snap.sharesByTxId, snap.expenses);
+    const matchedMerch = merchants.filter((m) => m.merchant.toLowerCase().includes(queryMerch));
+    const total = matchedMerch.reduce((s, m) => s + m.paise, 0);
+    const count = matchedMerch.reduce((s, m) => s + m.count, 0);
+    return {
+      answer: `${scope === 'family' ? 'Family' : 'Your personal'} spending at ${atMatch[1].trim()} ${range.label} is ${formatIndianCurrency(total)} across ${count} expense${count === 1 ? '' : 's'}.`,
+      actions: [{ label: 'View Activity', pathname: '/(tabs)/activity', params: { search: atMatch[1].trim() } }],
+      nextContext: { scope },
+    };
+  }
+
+  // 8. Category ranking ("Which category has the highest spending?")
   if (/\b(which category|top category|highest category|most spent category|kis category)\b/i.test(lower)) {
-    const cats = getCategorySpending(periodTxs, snap.sharesByTxId, scope, snap.userId);
+    const cats = getCategorySpending(periodTxs, snap.sharesByTxId, scope, snap.userId, null, snap.expenses);
     const top = cats[0];
     if (!top) {
       return {
@@ -434,12 +621,13 @@ export function answerFinancialQuestion(
 
   // 8. Specific Category spending ("Is mahine Food pe kitna kharcha hua?" / "Petrol pe kitna kharcha hua?")
   if (matchedCat) {
-    const cats = getCategorySpending(periodTxs, snap.sharesByTxId, scope, snap.userId);
+    const cats = getCategorySpending(periodTxs, snap.sharesByTxId, scope, snap.userId, null, snap.expenses);
     const row = cats.find((c) => c.categoryId === matchedCat.id);
     const totalPaise =
       scope === 'family'
         ? calculateFamilySpendingPaise(periodTxs)
-        : calculatePersonalSpendingPaise(periodTxs, snap.sharesByTxId, snap.userId);
+        : calculatePersonalSpendingPaise(periodTxs, snap.sharesByTxId, snap.userId, null, snap.expenses);
+    const actParams: Record<string, string> = { categoryId: matchedCat.id, monthKey: range.monthKey };
     if (!row || row.paise === 0) {
       return {
         answer: `You spent ₹0 on ${matchedCat.name} ${range.label} (${scope} scope).`,
@@ -447,7 +635,7 @@ export function answerFinancialQuestion(
           {
             label: `View ${matchedCat.name}`,
             pathname: '/(tabs)/activity',
-            params: { categoryId: matchedCat.id },
+            params: actParams,
           },
         ],
         nextContext: {
@@ -465,7 +653,7 @@ export function answerFinancialQuestion(
         {
           label: `View ${row.count} ${matchedCat.name} expense${row.count > 1 ? 's' : ''}`,
           pathname: '/(tabs)/activity',
-          params: { categoryId: matchedCat.id },
+          params: actParams,
         },
         { label: 'Open Spend Analysis', pathname: '/analytics' },
       ],
@@ -500,7 +688,7 @@ export function answerFinancialQuestion(
     const totalPaise =
       scope === 'family'
         ? calculateFamilySpendingPaise(periodTxs)
-        : calculatePersonalSpendingPaise(periodTxs, snap.sharesByTxId, snap.userId);
+        : calculatePersonalSpendingPaise(periodTxs, snap.sharesByTxId, snap.userId, null, snap.expenses);
     const count = periodTxs.filter(
       (t) => t.type === 'expense' && (scope === 'family' ? !t.is_private : !t.is_private || t.user_id === snap.userId)
     ).length;

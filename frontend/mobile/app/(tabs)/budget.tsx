@@ -49,7 +49,7 @@ export default function BudgetTabScreen() {
   const { colors, fonts, spacing } = theme;
   const { user } = useAuth();
   const { myRole, members } = useFamily();
-  const { expenses, categories, refreshExpenses } = useExpenses();
+  const { expenses, categories, sharesByTxId, refreshExpenses } = useExpenses();
   const {
     budgets,
     notifications,
@@ -77,6 +77,7 @@ export default function BudgetTabScreen() {
 
   const effectiveScope: DashboardScope = canManage ? scope : 'personal';
   const prevMonthKey = getPreviousMonthKey(selectedMonth);
+  const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const { summary, comparison } = useMemo(() => {
     const current = computeBudgetDashboard({
@@ -87,6 +88,7 @@ export default function BudgetTabScreen() {
       scope: effectiveScope,
       currentUserId: user?.id ?? null,
       targetMemberId: effectiveScope === 'personal' ? (targetMemberId ?? user?.id ?? null) : null,
+      sharesByTxId,
     });
     const prev = computeBudgetDashboard({
       transactions: expenses,
@@ -96,12 +98,13 @@ export default function BudgetTabScreen() {
       scope: effectiveScope,
       currentUserId: user?.id ?? null,
       targetMemberId: effectiveScope === 'personal' ? (targetMemberId ?? user?.id ?? null) : null,
+      sharesByTxId,
     });
     return {
       summary: current,
       comparison: compareMonthsPaise(current.totalNetSpendPaise, prev.totalNetSpendPaise),
     };
-  }, [expenses, budgets, categories, selectedMonth, prevMonthKey, effectiveScope, targetMemberId, user?.id]);
+  }, [expenses, budgets, categories, selectedMonth, prevMonthKey, effectiveScope, targetMemberId, user?.id, sharesByTxId]);
 
   const openCreateSheet = () => {
     setEditingJar(null);
@@ -458,7 +461,12 @@ export default function BudgetTabScreen() {
                   <Card tone="surface">
                     <View style={{ gap: spacing.sm }}>
                       <View style={styles.rowBetween}>
-                        <CategoryIconBadge categoryName={jar.categoryName} size={36} />
+                        <CategoryIconBadge
+                          categoryName={jar.categoryName}
+                          iconName={categoryById.get(jar.categoryId)?.icon}
+                          customColor={categoryById.get(jar.categoryId)?.color}
+                          size={36}
+                        />
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.jarName, { color: colors.text, fontFamily: fonts.bold }]}>
                             {jar.categoryName}

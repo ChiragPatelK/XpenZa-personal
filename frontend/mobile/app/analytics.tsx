@@ -14,7 +14,7 @@ import {
   calculatePersonalSpendingPaise,
   formatIndianCurrency,
   getCategorySpending,
-  getDailySpending,
+  getMonthlyDailyHeatmap,
   getMerchantSpending,
   getNoSpendDays,
   getPaymentMethodSpending,
@@ -117,7 +117,7 @@ export default function SpendAnalysisScreen() {
         const paise =
           scope === 'family'
             ? calculateFamilySpendingPaise(dayTxs)
-            : calculatePersonalSpendingPaise(dayTxs, sharesByTxId, userId);
+            : calculatePersonalSpendingPaise(dayTxs, sharesByTxId, userId, null, expenses);
         return { ...d, paise };
       });
     }
@@ -129,7 +129,7 @@ export default function SpendAnalysisScreen() {
       const paise =
         scope === 'family'
           ? calculateFamilySpendingPaise(bTxs)
-          : calculatePersonalSpendingPaise(bTxs, sharesByTxId, userId);
+          : calculatePersonalSpendingPaise(bTxs, sharesByTxId, userId, null, expenses);
       return { key: b.key, shortLabel: b.shortLabel, fullLabel: b.fullLabel, paise };
     });
   }, [windowMode, scope, expenses, monthKey, monthTxs, sharesByTxId, userId]);
@@ -146,12 +146,12 @@ export default function SpendAnalysisScreen() {
   const windowTotalPaise = useMemo(() => {
     return scope === 'family'
       ? calculateFamilySpendingPaise(windowTxs)
-      : calculatePersonalSpendingPaise(windowTxs, sharesByTxId, userId);
-  }, [scope, windowTxs, sharesByTxId, userId]);
+      : calculatePersonalSpendingPaise(windowTxs, sharesByTxId, userId, null, expenses);
+  }, [scope, windowTxs, sharesByTxId, userId, expenses]);
 
   const categoryRows = useMemo(
-    () => getCategorySpending(windowTxs, sharesByTxId, scope, userId),
-    [windowTxs, sharesByTxId, scope, userId]
+    () => getCategorySpending(windowTxs, sharesByTxId, scope, userId, null, expenses),
+    [windowTxs, sharesByTxId, scope, userId, expenses]
   );
 
   const treemapBlocks = useMemo(
@@ -167,33 +167,19 @@ export default function SpendAnalysisScreen() {
     [categoryRows]
   );
 
-  const dailyHeatmapMap = useMemo(() => {
-    const map = new Map<string, { paise: number; count: number; topCategory?: string }>();
-    const [y, m] = heatmapMonthKey.split('-').map(Number);
-    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    for (let d = 1; d <= daysInMonth; d++) {
-      const dk = `${heatmapMonthKey}-${String(d).padStart(2, '0')}`;
-      const sum = getDailySpending(expenses, sharesByTxId, dk, scope, userId);
-      if (sum.totalPaise > 0 || sum.count > 0) {
-        const cats = getCategorySpending(sum.transactions, sharesByTxId, scope, userId);
-        map.set(dk, {
-          paise: sum.totalPaise,
-          count: sum.count,
-          topCategory: cats[0]?.categoryName,
-        });
-      }
-    }
-    return map;
-  }, [heatmapMonthKey, expenses, sharesByTxId, scope, userId]);
+  const dailyHeatmapMap = useMemo(
+    () => getMonthlyDailyHeatmap(expenses, sharesByTxId, heatmapMonthKey, scope, userId),
+    [heatmapMonthKey, expenses, sharesByTxId, scope, userId]
+  );
 
   const merchantRows = useMemo(
-    () => getMerchantSpending(windowTxs, scope, userId),
-    [windowTxs, scope, userId]
+    () => getMerchantSpending(windowTxs, scope, userId, null, sharesByTxId, expenses),
+    [windowTxs, scope, userId, sharesByTxId, expenses]
   );
 
   const paymentRows = useMemo(
-    () => getPaymentMethodSpending(windowTxs, scope, userId),
-    [windowTxs, scope, userId]
+    () => getPaymentMethodSpending(windowTxs, scope, userId, null, sharesByTxId, expenses, 'allocated'),
+    [windowTxs, scope, userId, sharesByTxId, expenses]
   );
 
   const secondBreakdown = useMemo(() => {
@@ -213,13 +199,13 @@ export default function SpendAnalysisScreen() {
           memberId: c.userId,
         }));
     }
-    const p = calculatePersonalBreakdown(windowTxs, sharesByTxId, userId);
+    const p = calculatePersonalBreakdown(windowTxs, sharesByTxId, userId, null, expenses);
     return [
       { id: 'direct', label: 'Paid directly', paise: p.individualPaise, memberId: null },
       { id: 'split', label: 'Your share of splits', paise: p.splitSharesPaise, memberId: null },
       { id: 'private', label: 'Private expenses', paise: p.privatePaise, memberId: null },
     ].filter((r) => r.paise > 0);
-  }, [scope, windowTxs, sharesByTxId, members, userId]);
+  }, [scope, windowTxs, sharesByTxId, members, userId, expenses]);
 
   const noSpendStats = useMemo(
     () => getNoSpendDays(expenses, monthKey, scope, userId, todayKey),

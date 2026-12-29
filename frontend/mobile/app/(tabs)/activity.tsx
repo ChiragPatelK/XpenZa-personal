@@ -12,8 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { GitMerge, ListOrdered, Lock, Plus, SlidersHorizontal, X } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { useBudgets } from '../../src/budgets/BudgetsProvider';
-import { computeBudgetDashboard, getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
+import { getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
 import {
   Amount,
   BottomSheet,
@@ -68,7 +67,6 @@ export default function ActivityTabScreen() {
     mergeTransactions,
     createCustomCategory,
   } = useExpenses();
-  const { budgets } = useBudgets();
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
@@ -194,18 +192,39 @@ export default function ActivityTabScreen() {
 
   const dayGroups = useMemo(() => groupByIstDay(filtered), [filtered]);
 
-  const treemapBlocks = useMemo(
-    () =>
-      computeBudgetDashboard({
-        transactions: expenses,
-        budgets,
-        categories,
-        monthKey: getIstMonthKey(),
-        scope: 'family',
-        currentUserId: user?.id ?? null,
-      }).treemap,
-    [expenses, budgets, categories, user?.id]
+  const categoryById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
   );
+
+  const treemapBlocks = useMemo(() => {
+    const scope = privateOnly ? 'personal' : 'family';
+    const catMap = new Map<string, { categoryId: string | null; label: string; paise: number }>();
+    for (const tx of filtered) {
+      if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
+      if (tx.type !== 'expense' && tx.type !== 'refund') continue;
+      if (scope === 'family' && tx.is_private) continue;
+      if (scope === 'personal' && tx.is_private && tx.user_id !== user?.id) continue;
+      const amt = Math.round(Number(tx.amount) * 100);
+      const delta = tx.type === 'expense' ? amt : -amt;
+      const catId = tx.category_id ?? null;
+      const label = tx.category_name ?? 'Other';
+      const key = catId ?? label;
+      const prev = catMap.get(key) ?? { categoryId: catId, label, paise: 0 };
+      prev.paise += delta;
+      catMap.set(key, prev);
+    }
+    const positive = Array.from(catMap.entries())
+      .map(([key, v]) => ({ key, categoryId: v.categoryId, label: v.label, spentPaise: v.paise }))
+      .filter((b) => b.spentPaise > 0)
+      .sort((a, b) => b.spentPaise - a.spentPaise);
+    const total = positive.reduce((s, b) => s + b.spentPaise, 0);
+    return positive.map((b) => ({
+      ...b,
+      sharePercent: total > 0 ? Math.round((b.spentPaise * 100) / total) : 0,
+      isPrivateGroup: false,
+    }));
+  }, [filtered, privateOnly, user?.id]);
 
   const activeAdvancedCount = useMemo(() => {
     let count = 0;
@@ -696,7 +715,11 @@ export default function ActivityTabScreen() {
                           <Lock size={16} color={colors.textMuted} />
                         </View>
                       ) : (
-                        <CategoryIconBadge categoryName={item.category_name} />
+                        <CategoryIconBadge
+                          categoryName={item.category_name}
+                          iconName={item.category_id ? categoryById.get(item.category_id)?.icon : null}
+                          customColor={item.category_id ? categoryById.get(item.category_id)?.color : null}
+                        />
                       )}
                       <View style={{ flex: 1 }}>
                         <Text

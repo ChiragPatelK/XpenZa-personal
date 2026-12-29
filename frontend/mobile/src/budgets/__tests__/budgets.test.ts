@@ -103,7 +103,7 @@ describe('Phase 7 budget & dashboard calculations', () => {
     expect(fuelJar?.statusLabel).toBe('Over by ₹500');
   });
 
-  it('keeps private entries out of family category jars & treemap categories, grouped under Private', () => {
+  it('keeps private entries out of family category jars and family treemap', () => {
     const txs: ExpenseListItem[] = [
       makeTx({ id: '1', category_id: 'cat-fuel', amount: 400, is_private: false }),
       makeTx({
@@ -129,9 +129,9 @@ describe('Phase 7 budget & dashboard calculations', () => {
     expect(summary.privateTotalPaise).toBe(60000);
     expect(summary.totalNetSpendPaise).toBe(40000);
 
-    expect(summary.treemap.map((b) => b.label)).toEqual(['Private', 'Fuel']);
-    expect(summary.treemap[0].isPrivateGroup).toBe(true);
-    expect(summary.treemap[0].sharePercent).toBe(60);
+    expect(summary.treemap.map((b) => b.label)).toEqual(['Fuel']);
+    expect(summary.treemap[0].isPrivateGroup).toBe(false);
+    expect(summary.treemap[0].sharePercent).toBe(100);
   });
 
   it('separates member-specific budgets from family-wide budgets', () => {
@@ -161,6 +161,34 @@ describe('Phase 7 budget & dashboard calculations', () => {
     const cmp = compareMonthsPaise(150000, 100000);
     expect(cmp.diffPaise).toBe(50000);
     expect(cmp.percentChange).toBe(50);
+  });
+
+  it('uses allocated split shares for personal budget spending', () => {
+    const txs: ExpenseListItem[] = [
+      makeTx({ id: 'split-1', user_id: 'user-a', category_id: 'cat-food', amount: 900 }),
+    ];
+    const shares = new Map([
+      [
+        'split-1',
+        [
+          { userId: 'user-a', sharePaise: 30000 },
+          { userId: 'user-b', sharePaise: 30000 },
+          { userId: 'user-c', sharePaise: 30000 },
+        ],
+      ],
+    ]);
+
+    const personalSummary = computeBudgetDashboard({
+      transactions: txs,
+      budgets: BUDGETS,
+      categories: CATEGORIES,
+      monthKey: '2026-12',
+      scope: 'personal',
+      currentUserId: 'user-a',
+      sharesByTxId: shares,
+    });
+
+    expect(personalSummary.totalNetSpendPaise).toBe(30000);
   });
 });
 

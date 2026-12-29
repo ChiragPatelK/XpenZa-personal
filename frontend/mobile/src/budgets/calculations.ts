@@ -1,4 +1,5 @@
 import type { ExpenseListItem } from '../expenses/ExpensesProvider';
+import { resolvePersonalTxDeltaPaise, type ShareAllocation } from '../expenses/financialEngine';
 import { getIstDateKey } from '../expenses/history';
 import { amountNumberToPaise } from '../expenses/money';
 import type { Budget, Category } from '../types/database';
@@ -81,6 +82,8 @@ export function computeBudgetDashboard(params: {
   scope: DashboardScope;
   currentUserId: string | null;
   targetMemberId?: string | null;
+  sharesByTxId?: Map<string, ShareAllocation[]>;
+  allTransactions?: ExpenseListItem[];
   now?: Date;
 }): BudgetDashboardSummary {
   const {
@@ -91,12 +94,17 @@ export function computeBudgetDashboard(params: {
     scope,
     currentUserId,
     targetMemberId,
+    sharesByTxId,
+    allTransactions,
     now = new Date(),
   } = params;
 
   const effectiveMemberId = scope === 'personal' ? (targetMemberId ?? currentUserId) : null;
   const catNameMap = new Map(categories.map((c) => [c.id, c.name]));
   const catSpendMap = new Map<string, number>();
+  const txLookupSource = allTransactions && allTransactions.length >= transactions.length ? allTransactions : transactions;
+  const txMap = new Map(txLookupSource.map((t) => [t.id, t]));
+  const effectiveShares = sharesByTxId ?? new Map<string, ShareAllocation[]>();
 
   let totalNetSpendPaise = 0;
   let privateTotalPaise = 0;
@@ -105,25 +113,31 @@ export function computeBudgetDashboard(params: {
     if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
     if (tx.type !== 'expense' && tx.type !== 'refund') continue;
     if (!getIstDateKey(tx.occurred_at).startsWith(monthKey)) continue;
-    if (scope === 'personal' && tx.user_id !== effectiveMemberId) continue;
 
-    const delta = tx.type === 'expense' ? amountNumberToPaise(tx.amount) : -amountNumberToPaise(tx.amount);
-
-    // In family view, never include private entries in family spend total or category jars;
-    // track them separately so Family, Home, Budget, and Analytics stay 100% consistent.
-    if (scope === 'family' && tx.is_private) {
-      privateTotalPaise += delta;
+    if (scope === 'family') {
+      const delta = tx.type === 'expense' ? amountNumberToPaise(tx.amount) : -amountNumberToPaise(tx.amount);
+      if (tx.is_private) {
+        privateTotalPaise += delta;
+        continue;
+      }
+      totalNetSpendPaise += delta;
+      if (tx.category_id) {
+        catSpendMap.set(tx.category_id, (catSpendMap.get(tx.category_id) ?? 0) + delta);
+      }
       continue;
     }
+
+    // Personal scope: use allocated share + individual + own private - allocated refund
+    if (!effectiveMemberId) continue;
+    if (effectiveMemberId !== currentUserId && tx.is_private) {
+      privateTotalPaise += tx.type === 'expense' ? amountNumberToPaise(tx.amount) : -amountNumberToPaise(tx.amount);
+      continue;
+    }
+
+    const { delta } = resolvePersonalTxDeltaPaise(tx, effectiveShares, effectiveMemberId, txMap);
+    if (delta === 0) continue;
 
     totalNetSpendPaise += delta;
-
-    // If a head is viewing a specific member's personal scope, also hide that member's private category
-    if (scope === 'personal' && effectiveMemberId !== currentUserId && tx.is_private) {
-      privateTotalPaise += delta;
-      continue;
-    }
-
     if (tx.category_id) {
       catSpendMap.set(tx.category_id, (catSpendMap.get(tx.category_id) ?? 0) + delta);
     }
@@ -177,7 +191,7 @@ export function computeBudgetDashboard(params: {
   const daysLeftInMonth = getDaysLeftInIstMonth(now);
   const dailySafeLimitPaise = Math.floor(safeToSpendPaise / daysLeftInMonth);
 
-  // Build treemap blocks (only positive spend)
+  // Build treemap blocks (only positive spend; never expose private entries in family treemap)
   const rawBlocks: Omit<TreemapBlock, 'sharePercent'>[] = [];
   for (const [catId, spent] of catSpendMap.entries()) {
     if (spent > 0) {
@@ -189,15 +203,6 @@ export function computeBudgetDashboard(params: {
         isPrivateGroup: false,
       });
     }
-  }
-  if (scope === 'family' && privateTotalPaise > 0) {
-    rawBlocks.push({
-      key: '__private__',
-      categoryId: null,
-      label: 'Private',
-      spentPaise: privateTotalPaise,
-      isPrivateGroup: true,
-    });
   }
 
   const treemapTotal = rawBlocks.reduce((acc, b) => acc + b.spentPaise, 0);

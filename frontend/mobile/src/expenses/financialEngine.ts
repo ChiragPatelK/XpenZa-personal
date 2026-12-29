@@ -138,55 +138,103 @@ export interface PersonalSpendingBreakdown {
   totalPaise: number;
 }
 
+function buildTxLookup(
+  txs: ExpenseListItem[],
+  allTxs?: ExpenseListItem[]
+): Map<string, ExpenseListItem> {
+  const source = allTxs && allTxs.length >= txs.length ? allTxs : txs;
+  const map = new Map<string, ExpenseListItem>();
+  for (const t of source) map.set(t.id, t);
+  if (allTxs && allTxs.length < txs.length) {
+    for (const t of txs) map.set(t.id, t);
+  }
+  return map;
+}
+
+function getTxPayer(tx: ExpenseListItem): string {
+  return (tx as ExpenseListItem & { paid_by?: string | null }).paid_by ?? tx.user_id;
+}
+
+/**
+ * Single authoritative personal-scope signed paise delta for one eligible transaction.
+ * - Positive for expenses (individual, allocated split share, or own private)
+ * - Negative for refunds (allocated proportionally across original split participants, even across months)
+ */
+export function resolvePersonalTxDeltaPaise(
+  tx: ExpenseListItem,
+  sharesByTxId: Map<string, ShareAllocation[]>,
+  userId: string,
+  txMap: Map<string, ExpenseListItem>
+): { delta: number; bucket: 'individual' | 'split' | 'private' | 'refund' | 'none' } {
+  if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') {
+    return { delta: 0, bucket: 'none' };
+  }
+  if (tx.type !== 'expense' && tx.type !== 'refund') {
+    return { delta: 0, bucket: 'none' };
+  }
+  const amt = amountNumberToPaise(tx.amount);
+  const payer = getTxPayer(tx);
+
+  if (tx.type === 'expense') {
+    if (tx.is_private) {
+      return tx.user_id === userId
+        ? { delta: amt, bucket: 'private' }
+        : { delta: 0, bucket: 'none' };
+    }
+    const shares = sharesByTxId.get(tx.id);
+    if (shares && shares.length > 0) {
+      const myShare = shares.find((s) => s.userId === userId);
+      return myShare ? { delta: myShare.sharePaise, bucket: 'split' } : { delta: 0, bucket: 'none' };
+    }
+    return payer === userId
+      ? { delta: amt, bucket: 'individual' }
+      : { delta: 0, bucket: 'none' };
+  }
+
+  // Refund
+  const parent = tx.refund_of_id ? txMap.get(tx.refund_of_id) : undefined;
+  if (parent) {
+    if (parent.is_private) {
+      return parent.user_id === userId
+        ? { delta: -amt, bucket: 'refund' }
+        : { delta: 0, bucket: 'none' };
+    }
+    const parentShares = sharesByTxId.get(parent.id);
+    if (parentShares && parentShares.length > 0) {
+      const allocs = calculateRefundAllocations(amt, amountNumberToPaise(parent.amount), parentShares);
+      const myRefund = allocs.find((a) => a.userId === userId);
+      return myRefund ? { delta: -myRefund.sharePaise, bucket: 'refund' } : { delta: 0, bucket: 'none' };
+    }
+    return getTxPayer(parent) === userId
+      ? { delta: -amt, bucket: 'refund' }
+      : { delta: 0, bucket: 'none' };
+  }
+  return tx.user_id === userId
+    ? { delta: -amt, bucket: 'refund' }
+    : { delta: 0, bucket: 'none' };
+}
+
 export function calculatePersonalBreakdown(
   txs: ExpenseListItem[],
   sharesByTxId: Map<string, ShareAllocation[]>,
   userId: string,
-  monthKey?: string | null
+  monthKey?: string | null,
+  allTxs?: ExpenseListItem[]
 ): PersonalSpendingBreakdown {
   let individualPaise = 0;
   let splitSharesPaise = 0;
   let privatePaise = 0;
   let refundReductionPaise = 0;
 
-  const txMap = new Map(txs.map((t) => [t.id, t]));
+  const txMap = buildTxLookup(txs, allTxs);
 
   for (const tx of txs) {
-    if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
-    if (tx.type !== 'expense' && tx.type !== 'refund') continue;
     if (monthKey && !getIstDateKey(tx.occurred_at).startsWith(monthKey)) continue;
-
-    const amt = amountNumberToPaise(tx.amount);
-    const payer = (tx as ExpenseListItem & { paid_by?: string | null }).paid_by ?? tx.user_id;
-
-    if (tx.type === 'expense') {
-      if (tx.is_private) {
-        if (tx.user_id === userId) privatePaise += amt;
-        continue;
-      }
-      const shares = sharesByTxId.get(tx.id);
-      if (shares && shares.length > 0) {
-        const myShare = shares.find((s) => s.userId === userId);
-        if (myShare) splitSharesPaise += myShare.sharePaise;
-      } else if (payer === userId) {
-        individualPaise += amt;
-      }
-    } else if (tx.type === 'refund') {
-      const parent = tx.refund_of_id ? txMap.get(tx.refund_of_id) : undefined;
-      if (parent) {
-        const parentShares = sharesByTxId.get(parent.id);
-        if (parentShares && parentShares.length > 0) {
-          const allocs = calculateRefundAllocations(amt, amountNumberToPaise(parent.amount), parentShares);
-          const myRefund = allocs.find((a) => a.userId === userId);
-          if (myRefund) refundReductionPaise += myRefund.sharePaise;
-          continue;
-        }
-        const parentPayer = (parent as ExpenseListItem & { paid_by?: string | null }).paid_by ?? parent.user_id;
-        if (parentPayer === userId) refundReductionPaise += amt;
-      } else if (tx.user_id === userId) {
-        refundReductionPaise += amt;
-      }
-    }
+    const { delta, bucket } = resolvePersonalTxDeltaPaise(tx, sharesByTxId, userId, txMap);
+    if (bucket === 'individual') individualPaise += delta;
+    else if (bucket === 'split') splitSharesPaise += delta;
+    else if (bucket === 'private') privatePaise += delta;
+    else if (bucket === 'refund') refundReductionPaise += Math.abs(delta);
   }
 
   const totalPaise = Math.max(0, individualPaise + splitSharesPaise + privatePaise - refundReductionPaise);
@@ -203,9 +251,10 @@ export function calculatePersonalSpendingPaise(
   txs: ExpenseListItem[],
   sharesByTxId: Map<string, ShareAllocation[]>,
   userId: string,
-  monthKey?: string | null
+  monthKey?: string | null,
+  allTxs?: ExpenseListItem[]
 ): number {
-  return calculatePersonalBreakdown(txs, sharesByTxId, userId, monthKey).totalPaise;
+  return calculatePersonalBreakdown(txs, sharesByTxId, userId, monthKey, allTxs).totalPaise;
 }
 
 export interface MemberContribution {
@@ -219,11 +268,12 @@ export function calculateMemberContributions(
   txs: ExpenseListItem[],
   sharesByTxId: Map<string, ShareAllocation[]>,
   members: { user_id: string; profile_name: string }[],
-  monthKey?: string | null
+  monthKey?: string | null,
+  allTxs?: ExpenseListItem[]
 ): MemberContribution[] {
   return members.map((m) => {
     const paidPaise = calculateAmountPaidPaise(txs, m.user_id, monthKey);
-    const bd = calculatePersonalBreakdown(txs, sharesByTxId, m.user_id, monthKey);
+    const bd = calculatePersonalBreakdown(txs, sharesByTxId, m.user_id, monthKey, allTxs);
     const nonPrivateShare = Math.max(0, bd.individualPaise + bd.splitSharesPaise - bd.refundReductionPaise);
     return {
       userId: m.user_id,
@@ -268,26 +318,24 @@ export function getDailySpending(
   sharesByTxId: Map<string, ShareAllocation[]>,
   dateKey: string,
   scope: 'family' | 'personal',
-  userId?: string | null
+  userId?: string | null,
+  allTxs?: ExpenseListItem[]
 ): { totalPaise: number; count: number; transactions: ExpenseListItem[] } {
+  const txMap = buildTxLookup(txs, allTxs);
   const matching = txs.filter((tx) => {
     if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') return false;
     if (tx.type !== 'expense' && tx.type !== 'refund') return false;
     if (getIstDateKey(tx.occurred_at) !== dateKey) return false;
     if (scope === 'family') return !tx.is_private;
     if (!userId) return false;
-    if (tx.is_private) return tx.user_id === userId;
-    const shares = sharesByTxId.get(tx.id);
-    if (shares && shares.length > 0) return shares.some((s) => s.userId === userId);
-    const payer = (tx as ExpenseListItem & { paid_by?: string | null }).paid_by ?? tx.user_id;
-    return payer === userId;
+    return resolvePersonalTxDeltaPaise(tx, sharesByTxId, userId, txMap).delta !== 0;
   });
 
   const totalPaise =
     scope === 'family'
       ? calculateFamilySpendingPaise(matching)
       : userId
-        ? calculatePersonalSpendingPaise(matching, sharesByTxId, userId)
+        ? calculatePersonalSpendingPaise(matching, sharesByTxId, userId, null, allTxs ?? txs)
         : 0;
 
   return {
@@ -295,6 +343,73 @@ export function getDailySpending(
     count: matching.filter((t) => t.type === 'expense').length,
     transactions: matching,
   };
+}
+
+/**
+ * Single-pass O(N) daily heatmap aggregation for a given month.
+ * Replaces calling getDailySpending() 28-31 times per render.
+ */
+export function getMonthlyDailyHeatmap(
+  txs: ExpenseListItem[],
+  sharesByTxId: Map<string, ShareAllocation[]>,
+  monthKey: string,
+  scope: 'family' | 'personal',
+  userId?: string | null
+): Map<string, { paise: number; count: number; topCategory?: string }> {
+  const txMap = buildTxLookup(txs);
+  const dayBuckets = new Map<
+    string,
+    { grossPaise: number; refundPaise: number; count: number; cats: Map<string, number> }
+  >();
+
+  for (const tx of txs) {
+    if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
+    if (tx.type !== 'expense' && tx.type !== 'refund') continue;
+    const dk = getIstDateKey(tx.occurred_at);
+    if (!dk.startsWith(monthKey)) continue;
+    if (scope === 'family' && tx.is_private) continue;
+    if (scope === 'personal' && !userId) continue;
+
+    let delta = 0;
+    if (scope === 'family') {
+      const amt = amountNumberToPaise(tx.amount);
+      delta = tx.type === 'expense' ? amt : -amt;
+    } else if (userId) {
+      delta = resolvePersonalTxDeltaPaise(tx, sharesByTxId, userId, txMap).delta;
+    }
+    if (delta === 0) continue;
+
+    const entry = dayBuckets.get(dk) ?? {
+      grossPaise: 0,
+      refundPaise: 0,
+      count: 0,
+      cats: new Map<string, number>(),
+    };
+    if (delta > 0) entry.grossPaise += delta;
+    else entry.refundPaise += Math.abs(delta);
+    if (tx.type === 'expense') entry.count += 1;
+
+    const catName = tx.category_name ?? 'Other';
+    entry.cats.set(catName, (entry.cats.get(catName) ?? 0) + delta);
+    dayBuckets.set(dk, entry);
+  }
+
+  const result = new Map<string, { paise: number; count: number; topCategory?: string }>();
+  for (const [dk, b] of dayBuckets.entries()) {
+    const netPaise = Math.max(0, b.grossPaise - b.refundPaise);
+    if (netPaise > 0 || b.count > 0) {
+      let topCategory: string | undefined;
+      let topVal = -Infinity;
+      for (const [cName, cVal] of b.cats.entries()) {
+        if (cVal > topVal) {
+          topVal = cVal;
+          topCategory = cName;
+        }
+      }
+      result.set(dk, { paise: netPaise, count: b.count, topCategory });
+    }
+  }
+  return result;
 }
 
 export interface CategorySpendRow {
@@ -310,9 +425,10 @@ export function getCategorySpending(
   sharesByTxId: Map<string, ShareAllocation[]>,
   scope: 'family' | 'personal',
   userId?: string | null,
-  monthKey?: string | null
+  monthKey?: string | null,
+  allTxs?: ExpenseListItem[]
 ): CategorySpendRow[] {
-  const txMap = new Map(txs.map((t) => [t.id, t]));
+  const txMap = buildTxLookup(txs, allTxs);
   const map = new Map<string, { categoryId: string | null; categoryName: string; paise: number; count: number }>();
 
   for (const tx of txs) {
@@ -328,40 +444,16 @@ export function getCategorySpending(
     if (scope === 'family') {
       delta = tx.type === 'expense' ? amt : -amt;
     } else if (userId) {
-      if (tx.type === 'expense') {
-        if (tx.is_private) {
-          delta = tx.user_id === userId ? amt : 0;
-        } else {
-          const shares = sharesByTxId.get(tx.id);
-          if (shares && shares.length > 0) {
-            delta = shares.find((s) => s.userId === userId)?.sharePaise ?? 0;
-          } else {
-            const payer = (tx as ExpenseListItem & { paid_by?: string | null }).paid_by ?? tx.user_id;
-            delta = payer === userId ? amt : 0;
-          }
-        }
-      } else {
-        const parent = tx.refund_of_id ? txMap.get(tx.refund_of_id) : undefined;
-        if (parent) {
-          const parentShares = sharesByTxId.get(parent.id);
-          if (parentShares && parentShares.length > 0) {
-            const allocs = calculateRefundAllocations(amt, amountNumberToPaise(parent.amount), parentShares);
-            delta = -(allocs.find((a) => a.userId === userId)?.sharePaise ?? 0);
-          } else {
-            const parentPayer = (parent as ExpenseListItem & { paid_by?: string | null }).paid_by ?? parent.user_id;
-            delta = parentPayer === userId ? -amt : 0;
-          }
-        } else {
-          delta = tx.user_id === userId ? -amt : 0;
-        }
-      }
+      delta = resolvePersonalTxDeltaPaise(tx, sharesByTxId, userId, txMap).delta;
     }
 
     if (delta === 0) continue;
-    const catId = tx.is_private ? '__private__' : tx.category_id ?? null;
-    const catName = tx.is_private ? 'Private' : tx.category_name ?? 'Other';
+    // In Personal scope, preserve the owner's own private expense category instead of masking it.
+    const maskPrivate = scope === 'family' && tx.is_private;
+    const catId = maskPrivate ? '__private__' : tx.category_id ?? null;
+    const catName = maskPrivate ? 'Private' : tx.category_name ?? 'Other';
     const key = catId ?? catName;
-    const prev = map.get(key) ?? { categoryId: tx.is_private ? null : catId, categoryName: catName, paise: 0, count: 0 };
+    const prev = map.get(key) ?? { categoryId: maskPrivate ? null : catId, categoryName: catName, paise: 0, count: 0 };
     prev.paise += delta;
     if (tx.type === 'expense') prev.count += 1;
     map.set(key, prev);
@@ -392,8 +484,11 @@ export function getMerchantSpending(
   txs: ExpenseListItem[],
   scope: 'family' | 'personal',
   userId?: string | null,
-  monthKey?: string | null
+  monthKey?: string | null,
+  sharesByTxId: Map<string, ShareAllocation[]> = new Map(),
+  allTxs?: ExpenseListItem[]
 ): MerchantSpendRow[] {
+  const txMap = buildTxLookup(txs, allTxs);
   const map = new Map<
     string,
     { merchant: string; paise: number; count: number; latestDateKey: string; cats: Set<string> }
@@ -401,16 +496,21 @@ export function getMerchantSpending(
 
   for (const tx of txs) {
     if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
-    if (tx.type !== 'expense') continue;
+    if (tx.type !== 'expense' && tx.type !== 'refund') continue;
     if (monthKey && !getIstDateKey(tx.occurred_at).startsWith(monthKey)) continue;
     if (scope === 'family' && tx.is_private) continue;
-    if (scope === 'personal') {
-      if (tx.is_private && tx.user_id !== userId) continue;
-      const payer = (tx as ExpenseListItem & { paid_by?: string | null }).paid_by ?? tx.user_id;
-      if (!tx.is_private && payer !== userId) continue;
-    }
 
-    const rawMerchant = (tx.note ?? '').trim();
+    let delta = 0;
+    if (scope === 'family') {
+      const amt = amountNumberToPaise(tx.amount);
+      delta = tx.type === 'expense' ? amt : -amt;
+    } else if (userId) {
+      delta = resolvePersonalTxDeltaPaise(tx, sharesByTxId, userId, txMap).delta;
+    }
+    if (delta === 0) continue;
+
+    const parent = tx.type === 'refund' && tx.refund_of_id ? txMap.get(tx.refund_of_id) : undefined;
+    const rawMerchant = (tx.note ?? '').trim() || (parent?.note ?? '').trim();
     if (!rawMerchant) continue;
     const key = rawMerchant.toLowerCase();
     const dk = getIstDateKey(tx.occurred_at);
@@ -421,14 +521,15 @@ export function getMerchantSpending(
       latestDateKey: dk,
       cats: new Set<string>(),
     };
-    prev.paise += amountNumberToPaise(tx.amount);
-    prev.count += 1;
+    prev.paise += delta;
+    if (tx.type === 'expense') prev.count += 1;
     if (dk > prev.latestDateKey) prev.latestDateKey = dk;
     if (tx.category_name) prev.cats.add(tx.category_name);
     map.set(key, prev);
   }
 
   return Array.from(map.values())
+    .filter((r) => r.paise > 0)
     .sort((a, b) => b.paise - a.paise)
     .map((r) => ({
       merchant: r.merchant,
@@ -444,24 +545,53 @@ export function getPaymentMethodSpending(
   txs: ExpenseListItem[],
   scope: 'family' | 'personal',
   userId?: string | null,
-  monthKey?: string | null
+  monthKey?: string | null,
+  sharesByTxId: Map<string, ShareAllocation[]> = new Map(),
+  allTxs?: ExpenseListItem[],
+  personalMode: 'allocated' | 'paid' = 'allocated'
 ): { method: string; paise: number; count: number; percent: number }[] {
+  const txMap = buildTxLookup(txs, allTxs);
   const map = new Map<string, { paise: number; count: number }>();
+
   for (const tx of txs) {
     if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
-    if (tx.type !== 'expense') continue;
+    if (tx.type !== 'expense' && tx.type !== 'refund') continue;
     if (monthKey && !getIstDateKey(tx.occurred_at).startsWith(monthKey)) continue;
     if (scope === 'family' && tx.is_private) continue;
-    if (scope === 'personal' && tx.user_id !== userId) continue;
+
+    let delta = 0;
+    const amt = amountNumberToPaise(tx.amount);
+    if (scope === 'family') {
+      delta = tx.type === 'expense' ? amt : -amt;
+    } else if (userId) {
+      if (personalMode === 'allocated') {
+        delta = resolvePersonalTxDeltaPaise(tx, sharesByTxId, userId, txMap).delta;
+      } else {
+        // Actual full payments made by this user
+        if (tx.type === 'expense') {
+          if (tx.is_private) {
+            delta = tx.user_id === userId ? amt : 0;
+          } else {
+            delta = getTxPayer(tx) === userId ? amt : 0;
+          }
+        } else {
+          const parent = tx.refund_of_id ? txMap.get(tx.refund_of_id) : undefined;
+          const parentPayer = parent ? getTxPayer(parent) : tx.user_id;
+          delta = parentPayer === userId ? -amt : 0;
+        }
+      }
+    }
+    if (delta === 0) continue;
 
     const method = (tx.payment_method ?? 'Other').trim() || 'Other';
     const prev = map.get(method) ?? { paise: 0, count: 0 };
-    prev.paise += amountNumberToPaise(tx.amount);
-    prev.count += 1;
+    prev.paise += delta;
+    if (tx.type === 'expense') prev.count += 1;
     map.set(method, prev);
   }
   const rows = Array.from(map.entries())
     .map(([method, v]) => ({ method, ...v }))
+    .filter((r) => r.paise > 0)
     .sort((a, b) => b.paise - a.paise);
   const total = rows.reduce((s, r) => s + r.paise, 0);
   return rows.map((r) => {
