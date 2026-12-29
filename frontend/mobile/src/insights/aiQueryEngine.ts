@@ -511,7 +511,7 @@ export function answerFinancialQuestion(
           {
             label: `View ${matches.length} matching`,
             pathname: '/(tabs)/activity',
-            params: { minAmount: String(thresholdPaise / 100) },
+            params: { minAmount: String(thresholdPaise / 100), strictMin: '1' },
           },
         ],
         nextContext: { scope },
@@ -538,7 +538,13 @@ export function answerFinancialQuestion(
       const total = matches.reduce((s, x) => s + x.amt, 0);
       return {
         answer: `Found ${matches.length} ${scope} expense${matches.length > 1 ? 's' : ''} below ${formatIndianCurrency(thresholdPaise)} ${range.label}, totaling ${formatIndianCurrency(total)}.`,
-        actions: [{ label: 'View Activity', pathname: '/(tabs)/activity' }],
+        actions: [
+          {
+            label: `View ${matches.length} matching`,
+            pathname: '/(tabs)/activity',
+            params: { maxAmount: String(thresholdPaise / 100), strictMax: '1' },
+          },
+        ],
         nextContext: { scope },
       };
     }

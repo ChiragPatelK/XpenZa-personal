@@ -111,6 +111,46 @@ describe('Phase 6 history helpers', () => {
     expect(groups[1].label).toBe('Yesterday');
     expect(groups[1].dayNetExpensePaise).toBe(10000);
   });
+
+  it('supports strictMin/strictMax AI bounds and personal budgetDrilldown with shared expenses', () => {
+    const splitTx = makeItem({ id: 's1', user_id: 'chirag', amount: 1000, category_id: 'cat-food' });
+    const exact1000 = makeItem({ id: 'e1', user_id: 'bhavy', amount: 1000, category_id: 'cat-food' });
+    const small400 = makeItem({ id: 's4', user_id: 'bhavy', amount: 400, category_id: 'cat-food' });
+    const ownPriv = makeItem({ id: 'p1', user_id: 'bhavy', amount: 250, is_private: true, category_id: 'cat-food' });
+    const shares = new Map([
+      ['s1', [{ userId: 'chirag', sharePaise: 50000 }, { userId: 'bhavy', sharePaise: 50000 }]],
+    ]);
+
+    const strictAbove = filterTransactions(
+      [exact1000, small400],
+      { query: '', typeFilter: 'all', categoryId: null, privateOnly: false, minPaise: 100000, strictMin: true },
+      'bhavy'
+    );
+    expect(strictAbove).toHaveLength(0);
+
+    const strictBelow = filterTransactions(
+      [exact1000, small400],
+      { query: '', typeFilter: 'all', categoryId: null, privateOnly: false, maxPaise: 50000, strictMax: true },
+      'bhavy'
+    );
+    expect(strictBelow.map((t) => t.id)).toEqual(['s4']);
+
+    const drill = filterTransactions(
+      [splitTx, small400, ownPriv],
+      {
+        query: '',
+        typeFilter: 'all',
+        categoryId: 'cat-food',
+        privateOnly: false,
+        memberId: 'bhavy',
+        memberMatchMode: 'has_share',
+        budgetDrilldown: true,
+      },
+      'bhavy',
+      shares
+    );
+    expect(drill.map((t) => t.id)).toEqual(['s1', 's4', 'p1']);
+  });
 });
 
 describe('Phase 6 SQL migration checks', () => {

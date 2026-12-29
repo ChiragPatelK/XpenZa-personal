@@ -30,11 +30,28 @@ type BreakdownMode = 'category' | 'treemap' | 'heatmap' | 'merchants' | 'payment
 
 const CHART_PALETTE = ['#006B67', '#066AFA', '#5A4E97', '#D97706', '#058065', '#B83111', '#616875'];
 
-function getIstDaysBack(count: number): { key: string; shortLabel: string; fullLabel: string }[] {
+function getIstDaysBack(
+  count: number,
+  anchorKey?: string,
+  todayKey?: string
+): { key: string; shortLabel: string; fullLabel: string }[] {
   const days: { key: string; shortLabel: string; fullLabel: string }[] = [];
-  const now = new Date();
+  let endMs = Date.now();
+  if (anchorKey) {
+    const [ay, am, ad] = anchorKey.split('-').map(Number);
+    const anchorMs = Date.UTC(ay, am - 1, ad, 12, 0, 0);
+    // Center 7-day window around anchorKey (3 days before .. 3 days after), clamped to today
+    const shiftedMs = anchorMs + Math.floor(count / 2) * 86400000;
+    if (todayKey) {
+      const [ty, tm, td] = todayKey.split('-').map(Number);
+      const todayMs = Date.UTC(ty, tm - 1, td, 12, 0, 0);
+      endMs = Math.min(todayMs, shiftedMs);
+    } else {
+      endMs = shiftedMs;
+    }
+  }
   for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 86400000);
+    const d = new Date(endMs - i * 86400000);
     const key = getIstDateKey(d);
     const shortLabel = new Intl.DateTimeFormat('en-IN', {
       timeZone: 'Asia/Kolkata',
@@ -112,7 +129,9 @@ export default function SpendAnalysisScreen() {
 
   const barSeries = useMemo(() => {
     if (windowMode === '7d' || windowMode === 'day') {
-      return getIstDaysBack(7).map((d) => {
+      const windowDays =
+        windowMode === 'day' ? getIstDaysBack(7, selectedDayKey, todayKey) : getIstDaysBack(7);
+      return windowDays.map((d) => {
         const dayTxs = expenses.filter((e) => getIstDateKey(e.occurred_at) === d.key);
         const paise =
           scope === 'family'
@@ -132,7 +151,7 @@ export default function SpendAnalysisScreen() {
           : calculatePersonalSpendingPaise(bTxs, sharesByTxId, userId, null, expenses);
       return { key: b.key, shortLabel: b.shortLabel, fullLabel: b.fullLabel, paise };
     });
-  }, [windowMode, scope, expenses, monthKey, monthTxs, sharesByTxId, userId]);
+  }, [windowMode, scope, expenses, monthKey, monthTxs, sharesByTxId, userId, selectedDayKey, todayKey]);
 
   const maxBarPaise = useMemo(() => Math.max(1, ...barSeries.map((b) => b.paise)), [barSeries]);
   const activeBar = useMemo(() => {

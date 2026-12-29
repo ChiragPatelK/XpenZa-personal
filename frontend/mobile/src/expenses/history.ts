@@ -20,6 +20,8 @@ export interface HistoryFilters {
   paymentMethod?: string | null;
   minPaise?: number | null;
   maxPaise?: number | null;
+  strictMin?: boolean;
+  strictMax?: boolean;
   splitOnly?: boolean;
   budgetDrilldown?: boolean;
 }
@@ -79,10 +81,12 @@ export function filterTransactions(
     }
 
     if (filters.minPaise !== undefined && filters.minPaise !== null) {
-      if (amountNumberToPaise(item.amount) < filters.minPaise) return false;
+      const amtPaise = amountNumberToPaise(item.amount);
+      if (filters.strictMin ? amtPaise <= filters.minPaise : amtPaise < filters.minPaise) return false;
     }
     if (filters.maxPaise !== undefined && filters.maxPaise !== null) {
-      if (amountNumberToPaise(item.amount) > filters.maxPaise) return false;
+      const amtPaise = amountNumberToPaise(item.amount);
+      if (filters.strictMax ? amtPaise >= filters.maxPaise : amtPaise > filters.maxPaise) return false;
     }
 
     if (filters.memberId) {
@@ -103,7 +107,9 @@ export function filterTransactions(
     }
 
     if (filters.budgetDrilldown) {
-      if (item.status === 'flagged' || item.is_private) return false;
+      if (item.status === 'flagged') return false;
+      const allowOwnPrivate = Boolean(filters.memberId && filters.memberId === currentUserId);
+      if (item.is_private && !allowOwnPrivate) return false;
       if (item.type !== 'expense' && item.type !== 'refund') return false;
     }
 

@@ -308,4 +308,43 @@ describe('V2.3 Required Financial Reconciliation Fixture (Chirag, Bhavy, Priya)'
     expect(hm.get('2026-12-10')?.paise).toBe(90000);
     expect(hm.get('2026-12-14')).toBeUndefined(); // Priya's private entry excluded from family heatmap
   });
+
+  test('preserves signed negative net spending when refunds exceed expenses and isolates private refunds', () => {
+    const decExpense = makeTx({
+      id: 'dec-exp-500',
+      user_id: 'chirag',
+      amount: 500,
+      occurred_at: '2026-12-05T12:00:00+05:30',
+    });
+    const decBigRefund = makeTx({
+      id: 'dec-ref-1000',
+      user_id: 'chirag',
+      type: 'refund',
+      amount: 1000,
+      occurred_at: '2026-12-08T12:00:00+05:30',
+    });
+    expect(calculateFamilySpendingPaise([decExpense, decBigRefund], '2026-12')).toBe(-50000);
+    expect(formatIndianCurrency(-50000)).toBe('−₹500');
+
+    // Refund linked to a private expense must never reduce family spending
+    const privParent = makeTx({
+      id: 'priv-p',
+      user_id: 'priya',
+      amount: 800,
+      is_private: true,
+      occurred_at: '2026-12-02T12:00:00+05:30',
+    });
+    const privRefund = makeTx({
+      id: 'priv-r',
+      user_id: 'priya',
+      type: 'refund',
+      amount: 300,
+      refund_of_id: 'priv-p',
+      is_private: false,
+      occurred_at: '2026-12-06T12:00:00+05:30',
+    });
+    expect(
+      calculateFamilySpendingPaise([decExpense, privParent, privRefund], '2026-12')
+    ).toBe(50000);
+  });
 });

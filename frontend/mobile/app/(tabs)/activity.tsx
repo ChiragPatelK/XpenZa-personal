@@ -51,6 +51,13 @@ export default function ActivityTabScreen() {
     memberId?: string;
     budgetDrilldown?: string;
     splitOnly?: string;
+    privateOnly?: string;
+    minAmount?: string;
+    maxAmount?: string;
+    strictMin?: string;
+    strictMax?: string;
+    paymentMethod?: string;
+    search?: string;
   }>();
   const router = useRouter();
   const { theme } = useTheme();
@@ -68,9 +75,9 @@ export default function ActivityTabScreen() {
     createCustomCategory,
   } = useExpenses();
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(params.search ?? '');
   const [typeFilter, setTypeFilter] = useState<ActivityTypeFilter>('all');
-  const [privateOnly, setPrivateOnly] = useState(false);
+  const [privateOnly, setPrivateOnly] = useState(params.privateOnly === '1');
   const [showSpendMap, setShowSpendMap] = useState(false);
 
   const [categoryId, setCategoryId] = useState<string | null>(params.categoryId ?? null);
@@ -79,29 +86,39 @@ export default function ActivityTabScreen() {
     params.memberId ? params.memberId : null
   );
   const [memberMatchMode, setMemberMatchMode] = useState<'owner' | 'paid_by' | 'has_share'>(
-    params.budgetDrilldown === '1' ? 'owner' : 'paid_by'
+    params.budgetDrilldown === '1' ? 'has_share' : 'paid_by'
   );
   const [budgetDrilldown, setBudgetDrilldown] = useState<boolean>(params.budgetDrilldown === '1');
   const [datePreset, setDatePreset] = useState<DatePreset>(params.monthKey ? 'custom' : 'all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string | null>(null);
-  const [minAmountText, setMinAmountText] = useState('');
-  const [maxAmountText, setMaxAmountText] = useState('');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string | null>(params.paymentMethod ?? null);
+  const [minAmountText, setMinAmountText] = useState(params.minAmount ?? '');
+  const [maxAmountText, setMaxAmountText] = useState(params.maxAmount ?? '');
+  const [strictMin, setStrictMin] = useState(params.strictMin === '1');
+  const [strictMax, setStrictMax] = useState(params.strictMax === '1');
   const [splitOnly, setSplitOnly] = useState(params.splitOnly === '1');
 
-  const paramSignature = `${params.categoryId ?? ''}|${params.monthKey ?? ''}|${params.memberId ?? ''}|${params.budgetDrilldown ?? ''}|${params.splitOnly ?? ''}`;
+  const paramSignature = `${params.categoryId ?? ''}|${params.monthKey ?? ''}|${params.memberId ?? ''}|${params.budgetDrilldown ?? ''}|${params.splitOnly ?? ''}|${params.privateOnly ?? ''}|${params.minAmount ?? ''}|${params.maxAmount ?? ''}|${params.strictMin ?? ''}|${params.strictMax ?? ''}|${params.paymentMethod ?? ''}|${params.search ?? ''}`;
   const [lastParamSig, setLastParamSig] = useState<string>(paramSignature);
 
   if (paramSignature !== lastParamSig) {
     setLastParamSig(paramSignature);
     setShowSpendMap(false);
+    setQuery(params.search ?? '');
+    setPrivateOnly(params.privateOnly === '1');
     setCategoryId(params.categoryId ?? null);
     setMonthKeyFilter(params.monthKey ?? null);
     setMemberIdFilter(params.memberId ? params.memberId : null);
     setBudgetDrilldown(params.budgetDrilldown === '1');
-    setMemberMatchMode(params.budgetDrilldown === '1' ? 'owner' : 'paid_by');
+    setMemberMatchMode(params.budgetDrilldown === '1' ? 'has_share' : 'paid_by');
+    setPaymentMethodFilter(params.paymentMethod ?? null);
+    setMinAmountText(params.minAmount ?? '');
+    setMaxAmountText(params.maxAmount ?? '');
+    setStrictMin(params.strictMin === '1');
+    setStrictMax(params.strictMax === '1');
     setSplitOnly(params.splitOnly === '1');
+    setDatePreset(params.monthKey ? 'custom' : 'all');
   }
 
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -160,6 +177,8 @@ export default function ActivityTabScreen() {
           paymentMethod: paymentMethodFilter,
           minPaise,
           maxPaise,
+          strictMin,
+          strictMax,
           splitOnly,
           budgetDrilldown,
         },
@@ -178,6 +197,8 @@ export default function ActivityTabScreen() {
       paymentMethodFilter,
       minPaise,
       maxPaise,
+      strictMin,
+      strictMax,
       splitOnly,
       budgetDrilldown,
       user?.id,

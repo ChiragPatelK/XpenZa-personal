@@ -100,17 +100,23 @@ function isEligibleFamilyTx(tx: ExpenseListItem, monthKey?: string | null): bool
 
 export function calculateFamilySpendingPaise(
   txs: ExpenseListItem[],
-  monthKey?: string | null
+  monthKey?: string | null,
+  allTxs?: ExpenseListItem[]
 ): number {
+  const txMap = buildTxLookup(txs, allTxs);
   let gross = 0;
   let refunds = 0;
   for (const tx of txs) {
     if (!isEligibleFamilyTx(tx, monthKey)) continue;
+    if (tx.type === 'refund' && tx.refund_of_id) {
+      const parent = txMap.get(tx.refund_of_id);
+      if (parent?.is_private) continue;
+    }
     const p = amountNumberToPaise(tx.amount);
     if (tx.type === 'expense') gross += p;
     else if (tx.type === 'refund') refunds += p;
   }
-  return Math.max(0, gross - refunds);
+  return gross - refunds;
 }
 
 export function calculateAmountPaidPaise(
@@ -237,7 +243,7 @@ export function calculatePersonalBreakdown(
     else if (bucket === 'refund') refundReductionPaise += Math.abs(delta);
   }
 
-  const totalPaise = Math.max(0, individualPaise + splitSharesPaise + privatePaise - refundReductionPaise);
+  const totalPaise = individualPaise + splitSharesPaise + privatePaise - refundReductionPaise;
   return {
     individualPaise,
     splitSharesPaise,

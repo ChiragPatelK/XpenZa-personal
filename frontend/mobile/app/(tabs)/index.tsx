@@ -161,6 +161,7 @@ export default function HomeScreen() {
       monthKey: monthPrefix,
       scope: isHead ? 'family' : 'personal',
       currentUserId: user?.id ?? null,
+      sharesByTxId,
     });
 
     const flagged = expenses.filter(
