@@ -35,6 +35,7 @@ import {
   filterTransactions,
   getIstDateKey,
   getTransactionPresentation,
+  groupByIstDay,
   isMaskedPrivateEntry,
 } from '../../src/expenses/history';
 import { formatIstDateTime, parseAmountToPaise } from '../../src/expenses/money';
@@ -191,6 +192,8 @@ export default function ActivityTabScreen() {
     [filtered]
   );
 
+  const dayGroups = useMemo(() => groupByIstDay(filtered), [filtered]);
+
   const treemapBlocks = useMemo(
     () =>
       computeBudgetDashboard({
@@ -339,6 +342,22 @@ export default function ActivityTabScreen() {
           </Text>
         </Card>
       ) : null}
+
+      {/* Full-Width Large Total Expenses Above Search & Tabs */}
+      <Card tone="surface">
+        <View style={{ gap: 2 }}>
+          <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+            TOTAL EXPENSES ({filtered.length} MATCHING)
+          </Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.fullTotalAmt, { color: colors.text, fontFamily: fonts.bold }]}
+          >
+            {formatIndianCurrency(netExpensePaise)}
+          </Text>
+        </View>
+      </Card>
 
       <Input
         placeholder="Search by note, category, member, or amount…"
@@ -538,24 +557,6 @@ export default function ActivityTabScreen() {
         </Card>
       ) : null}
 
-      {/* Full-Width Spending Summary Bar */}
-      <Card tone="surface">
-        <View style={styles.rowBetween}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
-              TOTAL EXPENSES ({filtered.length} MATCHING)
-            </Text>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={[styles.fullTotalAmt, { color: colors.text, fontFamily: fonts.bold }]}
-            >
-              {formatIndianCurrency(netExpensePaise)}
-            </Text>
-          </View>
-        </View>
-      </Card>
-
       <View style={styles.rowBetween}>
         <Pressable
           onPress={() => setShowSpendMap((s) => !s)}
@@ -621,16 +622,16 @@ export default function ActivityTabScreen() {
       ) : null}
 
       <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
+        data={dayGroups}
+        keyExtractor={(group) => group.dateKey}
         ListHeaderComponent={listHeader}
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={() => void refreshExpenses()} />
         }
         contentContainerStyle={{
           padding: spacing.lg,
-          gap: spacing.sm,
-          paddingBottom: 110,
+          gap: spacing.md,
+          paddingBottom: 120,
         }}
         ListEmptyComponent={
           <EmptyState
@@ -643,73 +644,87 @@ export default function ActivityTabScreen() {
             }}
           />
         }
-        renderItem={({ item }) => {
-          const masked = isMaskedPrivateEntry(item, user?.id ?? null);
-          const pres = getTransactionPresentation(item);
-          const isSelected = selectedIds.includes(item.id);
-          const payerId = item.paid_by ?? item.user_id;
-          const payerName =
-            payerId === user?.id ? 'You' : memberNameMap.get(payerId) ?? item.owner_name;
-          const isSplit = item.split_method && item.split_method !== 'none';
-          const rowTitle = masked
-            ? `${item.owner_name} · Private`
-            : item.note?.trim() || item.category_name || 'Expense';
+        renderItem={({ item: group }) => (
+          <View style={{ gap: spacing.xs }}>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                {group.label}
+              </Text>
+              <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                {formatIndianCurrency(group.dayNetExpensePaise)}
+              </Text>
+            </View>
+            <Card tone="surface" padded={false}>
+              {group.items.map((item, idx) => {
+                const masked = isMaskedPrivateEntry(item, user?.id ?? null);
+                const pres = getTransactionPresentation(item);
+                const isSelected = selectedIds.includes(item.id);
+                const payerId = item.paid_by ?? item.user_id;
+                const payerName =
+                  payerId === user?.id ? 'You' : memberNameMap.get(payerId) ?? item.owner_name;
+                const isSplit = item.split_method && item.split_method !== 'none';
+                const rowTitle = masked
+                  ? `${item.owner_name} · Private`
+                  : item.note?.trim() || item.category_name || 'Expense';
 
-          return (
-            <Pressable
-              onPress={() => {
-                if (mergeMode) {
-                  toggleMergeSelect(item.id, item.user_id);
-                } else {
-                  router.push({ pathname: '/expense/[id]', params: { id: item.id } });
-                }
-              }}
-              style={[
-                styles.txCard,
-                {
-                  backgroundColor: isSelected ? colors.softPrimary : colors.surface,
-                  borderColor: isSelected ? colors.primary : colors.border,
-                  borderWidth: theme.borders.thin,
-                  borderRadius: radii.lg,
-                },
-              ]}
-            >
-              <View style={styles.txLeft}>
-                {masked ? (
-                  <View style={[styles.privateBadge, { backgroundColor: colors.surfaceAlt }]}>
-                    <Lock size={16} color={colors.textMuted} />
-                  </View>
-                ) : (
-                  <CategoryIconBadge categoryName={item.category_name} />
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={[styles.txTitle, { color: colors.text, fontFamily: fonts.semibold }]}
-                    numberOfLines={1}
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      if (mergeMode) {
+                        toggleMergeSelect(item.id, item.user_id);
+                      } else {
+                        router.push({ pathname: '/expense/[id]', params: { id: item.id } });
+                      }
+                    }}
+                    style={[
+                      styles.txCard,
+                      {
+                        backgroundColor: isSelected ? colors.softPrimary : 'transparent',
+                        borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
+                        borderTopColor: colors.border,
+                      },
+                    ]}
                   >
-                    {rowTitle}
-                  </Text>
-                  <Text
-                    style={[styles.txSub, { color: colors.textMuted, fontFamily: fonts.medium }]}
-                    numberOfLines={1}
-                  >
-                    {masked ? 'Private' : `Paid by ${payerName}`}
-                    {isSplit ? ' · Split' : ''}
-                    {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
-                    {' · '}
-                    {formatIstDateTime(item.occurred_at)}
-                  </Text>
-                </View>
-              </View>
-              <Amount
-                value={Number(item.amount)}
-                size="md"
-                polarity={pres.polarity}
-                showSign={pres.showSign}
-              />
-            </Pressable>
-          );
-        }}
+                    <View style={styles.txLeft}>
+                      {masked ? (
+                        <View style={[styles.privateBadge, { backgroundColor: colors.surfaceAlt }]}>
+                          <Lock size={16} color={colors.textMuted} />
+                        </View>
+                      ) : (
+                        <CategoryIconBadge categoryName={item.category_name} />
+                      )}
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[styles.txTitle, { color: colors.text, fontFamily: fonts.semibold }]}
+                          numberOfLines={1}
+                        >
+                          {rowTitle}
+                        </Text>
+                        <Text
+                          style={[styles.txSub, { color: colors.textMuted, fontFamily: fonts.medium }]}
+                          numberOfLines={1}
+                        >
+                          {masked ? 'Private' : `Paid by ${payerName}`}
+                          {isSplit ? ' · Split' : ''}
+                          {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
+                          {' · '}
+                          {formatIstDateTime(item.occurred_at)}
+                        </Text>
+                      </View>
+                    </View>
+                    <Amount
+                      value={Number(item.amount)}
+                      size="md"
+                      polarity={pres.polarity}
+                      showSign={pres.showSign}
+                    />
+                  </Pressable>
+                );
+              })}
+            </Card>
+          </View>
+        )}
       />
 
       {/* Advanced Filters BottomSheet */}
@@ -930,7 +945,7 @@ const styles = StyleSheet.create({
   contextRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
   clearText: { fontSize: 13 },
-  fullTotalAmt: { fontSize: 28, lineHeight: 34, letterSpacing: -0.5 },
+  fullTotalAmt: { fontSize: 34, lineHeight: 40, letterSpacing: -0.6 },
   totalLabel: { fontSize: 11, letterSpacing: 0.5 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   mapToggle: { flexDirection: 'row', alignItems: 'center', gap: 5 },

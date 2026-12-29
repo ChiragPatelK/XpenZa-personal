@@ -1,20 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sparkles } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
 
 export interface FloatingAIButtonProps {
   onPress: () => void;
+  bottomOffset?: number;
   testID?: string;
 }
 
 /**
- * Vertical blue "Ask AI" side tab matching XpenZa-UX.html reference.
+ * Compact circular floating Ask AI button anchored at bottom-right.
  * Automatically hides when the keyboard is open.
  */
-export function FloatingAIButton({ onPress, testID = 'floating-ai-button' }: FloatingAIButtonProps) {
+export function FloatingAIButton({
+  onPress,
+  bottomOffset = 82,
+  testID = 'floating-ai-button',
+}: FloatingAIButtonProps) {
+  const insets = useSafeAreaInsets();
   const { theme } = useTheme();
-  const { colors, fonts } = theme;
+  const { colors } = theme;
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -35,50 +42,33 @@ export function FloatingAIButton({ onPress, testID = 'floating-ai-button' }: Flo
       accessibilityLabel="Ask AI assistant"
       onPress={onPress}
       style={({ pressed }) => [
-        styles.pill,
+        styles.fab,
         {
+          bottom: Math.max(insets.bottom, 10) + bottomOffset,
           backgroundColor: colors.primary,
-          shadowColor: colors.shadow,
-          opacity: pressed ? 0.88 : 0.98,
+          shadowColor: '#000000',
+          opacity: pressed ? 0.88 : 1,
         },
       ]}
     >
-      <View style={styles.inner}>
-        <Sparkles size={13} color="#FFFFFF" strokeWidth={2.2} />
-        <Text style={[styles.label, { fontFamily: fonts.bold }]}>Ask AI</Text>
-      </View>
+      <Sparkles size={22} color="#FFFFFF" strokeWidth={2.2} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  pill: {
+  fab: {
     position: 'absolute',
-    right: 0,
-    bottom: 132,
-    width: 30,
-    height: 88,
-    borderTopLeftRadius: 12,
-    borderBottomLeftRadius: 12,
+    right: 16,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOffset: { width: -1, height: 2 },
-    shadowOpacity: 0.16,
-    shadowRadius: 6,
-    elevation: 5,
-    zIndex: 40,
-  },
-  inner: {
-    width: 80,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    transform: [{ rotate: '-90deg' }],
-  },
-  label: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    letterSpacing: 0.2,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.24,
+    shadowRadius: 8,
+    elevation: 7,
+    zIndex: 50,
   },
 });

@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { ArrowLeft, ChevronRight, Sparkles } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { compareMonthsPaise, getIstMonthKey, getPreviousMonthKey } from '../src/budgets/calculations';
-import { CalendarHeatmap, CalendarStrip, Card, CategoryIconBadge, Treemap } from '../src/components';
+import { CalendarHeatmap, CalendarStrip, Card, CategoryIconBadge, FloatingAIButton, Treemap } from '../src/components';
 import { useExpenses } from '../src/expenses/ExpensesProvider';
 import {
   calculateFamilySpendingPaise,
@@ -631,6 +631,7 @@ export default function SpendAnalysisScreen() {
           </View>
         </Card>
       </ScrollView>
+      <FloatingAIButton bottomOffset={18} onPress={() => router.push('/ask-ai')} />
     </SafeAreaView>
   );
 }

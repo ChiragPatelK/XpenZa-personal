@@ -6,6 +6,7 @@ import { useBudgets } from '../../src/budgets/BudgetsProvider';
 import {
   AskAISheet,
   CaptureAction,
+  FloatingAIButton,
   QuickCaptureSheet,
   TabBar,
   TabKey,
@@ -139,6 +140,8 @@ export default function TabsLayout() {
         <Tabs.Screen name="budget" options={{ title: 'Budget' }} />
         <Tabs.Screen name="family" options={{ title: 'Family' }} />
       </Tabs>
+
+      <FloatingAIButton onPress={() => setAiSheetOpen(true)} />
 
       <AskAISheet
         visible={aiSheetOpen}

@@ -1,12 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Check, GitFork, Lock, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Check, GitFork, Lock, Split, Trash2 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { Amount, Button, Card, Chip, EmptyState, ImageViewerModal, Input, Toast } from '../../src/components';
+import {
+  Amount,
+  Button,
+  Card,
+  Chip,
+  DateTimePickerField,
+  EmptyState,
+  ImageViewerModal,
+  Input,
+  Toast,
+} from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
-import { formatIndianCurrency } from '../../src/expenses/financialEngine';
+import {
+  calculateEqualSplit,
+  formatIndianCurrency,
+  ShareAllocation,
+  validateCustomSplit,
+} from '../../src/expenses/financialEngine';
 import { useFamily } from '../../src/family/FamilyProvider';
 import { addRefundToExpense } from '../../src/money/familyMoney';
 import {
@@ -38,7 +53,9 @@ export default function ExpenseDetailsScreen() {
     getSignedReceiptUrl,
     getTransactionCaptures,
     splitTransaction,
+    splitExistingExpense,
     approveFlagged,
+    rejectFlagged,
   } = useExpenses();
 
   const item = expenses.find((e) => e.id === id);
@@ -49,9 +66,18 @@ export default function ExpenseDetailsScreen() {
     item ? paiseToAmountString(amountNumberToPaise(item.amount)) : ''
   );
   const [categoryId, setCategoryId] = useState(item?.category_id ?? '');
+  const [occurredAtIso, setOccurredAtIso] = useState(item?.occurred_at ?? new Date().toISOString());
   const [paymentMethod, setPaymentMethod] = useState(item?.payment_method ?? 'UPI');
   const [note, setNote] = useState(item?.note ?? '');
   const [isPrivate, setIsPrivate] = useState(Boolean(item?.is_private));
+  const [splitModalOpen, setSplitModalOpen] = useState(false);
+  const [splitMethod, setSplitMethod] = useState<'equal' | 'custom'>('equal');
+  const [splitPayerId, setSplitPayerId] = useState<string>(() => item?.paid_by ?? user?.id ?? '');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>(() =>
+    members.map((m) => m.user_id)
+  );
+  const [customShareInputs, setCustomShareInputs] = useState<Record<string, string>>({});
+  const [savingSplit, setSavingSplit] = useState(false);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [captures, setCaptures] = useState<Capture[]>([]);
@@ -99,7 +125,7 @@ export default function ExpenseDetailsScreen() {
       const res = await updateExpense(item.id, {
         amountPaise: paise,
         categoryId: categoryId || item.category_id || categories[0]?.id || '',
-        occurredAtIso: item.occurred_at,
+        occurredAtIso,
         paymentMethod,
         note,
         isPrivate,
@@ -178,7 +204,7 @@ export default function ExpenseDetailsScreen() {
         {!isOwner || !isEditing ? (
           <Card tone="surface">
             <View style={{ gap: spacing.sm }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
                 {!(item.is_private && !isOwner) && item.type === 'expense' ? (
                   <Button
                     label="Repeat"
@@ -188,10 +214,45 @@ export default function ExpenseDetailsScreen() {
                     }
                   />
                 ) : null}
+                {isOwner && !item.is_private && item.type === 'expense' && members.length >= 2 ? (
+                  <Button
+                    label={item.split_method && item.split_method !== 'none' ? 'Edit split' : 'Split'}
+                    variant="blue"
+                    icon={<Split size={15} color={colors.onAccent} />}
+                    onPress={() => {
+                      setSplitPayerId(item.paid_by ?? item.user_id);
+                      setSplitModalOpen(true);
+                    }}
+                  />
+                ) : null}
                 {isOwner ? (
                   <Button label="Edit" variant="surface" onPress={() => setIsEditing(true)} />
                 ) : null}
               </View>
+              {isOwner && item.status === 'flagged' ? (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button
+                    label="Approve"
+                    variant="green"
+                    onPress={async () => {
+                      const res = await approveFlagged(item.id, categoryId || undefined);
+                      if (res.error) setToast({ message: res.error, tone: 'red' });
+                      else setToast({ message: 'Entry approved', tone: 'green' });
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    label="Reject"
+                    variant="red"
+                    onPress={async () => {
+                      const res = await rejectFlagged(item.id);
+                      if (res.error) setToast({ message: res.error, tone: 'red' });
+                      else router.back();
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              ) : null}
               {item.is_private && !isOwner ? (
                 <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.bold }]}>
                   Private expense — only the amount is visible to family members and heads.
@@ -308,6 +369,12 @@ export default function ExpenseDetailsScreen() {
               </View>
 
               <Input label="Note" value={note} onChangeText={setNote} />
+
+              <DateTimePickerField
+                label="Date & time (IST)"
+                valueIso={occurredAtIso}
+                onChangeIso={setOccurredAtIso}
+              />
 
               <Chip
                 label={isPrivate ? 'Private: amount only to others' : 'Visible to family'}
@@ -472,6 +539,166 @@ export default function ExpenseDetailsScreen() {
         uri={receiptUrl}
         onClose={() => setViewerOpen(false)}
       />
+
+      <Modal
+        visible={splitModalOpen}
+        animationType="slide"
+        onRequestClose={() => setSplitModalOpen(false)}
+      >
+        <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+          <View style={[styles.headerRow, { padding: spacing.lg, justifyContent: 'space-between' }]}>
+            <Pressable onPress={() => setSplitModalOpen(false)}>
+              <Text style={[styles.label, { color: colors.textMuted, fontFamily: fonts.semibold }]}>
+                Cancel
+              </Text>
+            </Pressable>
+            <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold, fontSize: 18 }]}>
+              Split {formatIndianCurrency(amountNumberToPaise(item.amount))}
+            </Text>
+            <View style={{ width: 52 }} />
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+            <Text style={[styles.label, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+              Paid by
+            </Text>
+            <View style={styles.wrapRow}>
+              {members.map((m) => (
+                <Chip
+                  key={`payer-${m.user_id}`}
+                  label={m.user_id === user?.id ? `${m.profile_name} (You)` : m.profile_name}
+                  selected={splitPayerId === m.user_id}
+                  onPress={() => setSplitPayerId(m.user_id)}
+                />
+              ))}
+            </View>
+
+            <View style={styles.wrapRow}>
+              <Chip
+                label="Equal split"
+                selected={splitMethod === 'equal'}
+                onPress={() => setSplitMethod('equal')}
+              />
+              <Chip
+                label="Custom amounts"
+                selected={splitMethod === 'custom'}
+                onPress={() => setSplitMethod('custom')}
+              />
+            </View>
+
+            {(() => {
+              const totalPaise = amountNumberToPaise(item.amount);
+              const validIds = selectedMemberIds.filter((uid) =>
+                members.some((m) => m.user_id === uid)
+              );
+              const activeIds = validIds.length >= 2 ? validIds : members.map((m) => m.user_id);
+              const eqShares = calculateEqualSplit(totalPaise, activeIds);
+              const customAllocs: ShareAllocation[] = activeIds.map((uid) => ({
+                userId: uid,
+                sharePaise: parseAmountToPaise(customShareInputs[uid] ?? '') ?? 0,
+              }));
+              const customVal = validateCustomSplit(totalPaise, customAllocs);
+
+              return (
+                <View style={{ gap: spacing.md }}>
+                  <Card tone="surface">
+                    <View style={{ gap: spacing.sm }}>
+                      {members.map((m) => {
+                        const included = activeIds.includes(m.user_id);
+                        const eqAmt = eqShares.find((s) => s.userId === m.user_id)?.sharePaise ?? 0;
+                        return (
+                          <View
+                            key={`sp-${m.user_id}`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                            }}
+                          >
+                            <Chip
+                              label={m.user_id === user?.id ? `${m.profile_name} (You)` : m.profile_name}
+                              selected={included}
+                              onPress={() => {
+                                setSelectedMemberIds((prev) => {
+                                  if (prev.includes(m.user_id)) {
+                                    if (prev.length <= 2) return prev;
+                                    return prev.filter((x) => x !== m.user_id);
+                                  }
+                                  return [...prev, m.user_id];
+                                });
+                              }}
+                            />
+                            {included ? (
+                              splitMethod === 'equal' ? (
+                                <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
+                                  {formatIndianCurrency(eqAmt)}
+                                </Text>
+                              ) : (
+                                <View style={{ width: 104 }}>
+                                  <Input
+                                    keyboardType="decimal-pad"
+                                    placeholder="0.00"
+                                    value={customShareInputs[m.user_id] ?? ''}
+                                    onChangeText={(txt) =>
+                                      setCustomShareInputs((prev) => ({ ...prev, [m.user_id]: txt }))
+                                    }
+                                  />
+                                </View>
+                              )
+                            ) : null}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </Card>
+
+                  {splitMethod === 'custom' ? (
+                    <Text
+                      style={[
+                        styles.meta,
+                        { color: customVal.valid ? colors.green : colors.red, fontFamily: fonts.bold },
+                      ]}
+                    >
+                      {customVal.valid
+                        ? `Total matches ${formatIndianCurrency(totalPaise)}`
+                        : `Remaining: ${formatIndianCurrency(customVal.remainingPaise)}`}
+                    </Text>
+                  ) : null}
+
+                  <Button
+                    label={savingSplit ? 'Saving…' : 'Save split'}
+                    variant="primary"
+                    fullWidth
+                    loading={savingSplit}
+                    disabled={savingSplit || (splitMethod === 'custom' && !customVal.valid)}
+                    onPress={async () => {
+                      const sharesToSave = splitMethod === 'equal' ? eqShares : customAllocs;
+                      setSavingSplit(true);
+                      try {
+                        const res = await splitExistingExpense(
+                          item.id,
+                          splitPayerId || user?.id || '',
+                          splitMethod,
+                          sharesToSave
+                        );
+                        if (res.error) {
+                          setToast({ message: res.error, tone: 'red' });
+                        } else {
+                          setSplitModalOpen(false);
+                          setToast({ message: 'Expense split updated', tone: 'green' });
+                        }
+                      } finally {
+                        setSavingSplit(false);
+                      }
+                    }}
+                  />
+                </View>
+              );
+            })()}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

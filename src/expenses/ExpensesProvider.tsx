@@ -74,6 +74,12 @@ interface ExpensesContextValue {
   rejectFlagged: (id: string) => Promise<{ error: string | null }>;
   mergeTransactions: (keepId: string, mergeId: string) => Promise<{ error: string | null }>;
   splitTransaction: (keepId: string, captureId: string) => Promise<{ error: string | null }>;
+  splitExistingExpense: (
+    transactionId: string,
+    payerId: string,
+    splitMethod: 'equal' | 'custom',
+    shares: ShareAllocation[]
+  ) => Promise<{ error: string | null }>;
   getTransactionCaptures: (transactionId: string) => Promise<Capture[]>;
   createCustomCategory: (name: string, icon?: string, color?: string) => Promise<{ error: string | null }>;
   saveCapturedExpense: (input: {
@@ -622,6 +628,34 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
     [user, refreshExpenses]
   );
 
+  const splitExistingExpense = useCallback(
+    async (
+      transactionId: string,
+      payerId: string,
+      splitMethod: 'equal' | 'custom',
+      shares: ShareAllocation[]
+    ): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in' };
+      try {
+        const { error } = await supabase.rpc('split_existing_expense', {
+          p_transaction_id: transactionId,
+          p_paid_by: payerId,
+          p_split_method: splitMethod,
+          p_shares: shares.map((s) => ({
+            user_id: s.userId,
+            share_amount: paiseToAmountString(s.sharePaise),
+          })),
+        });
+        if (error) return { error: formatAuthError(error) };
+        await refreshExpenses();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, refreshExpenses]
+  );
+
   const getTransactionCaptures = useCallback(
     async (transactionId: string): Promise<Capture[]> => {
       if (!user) return [];
@@ -967,6 +1001,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       rejectFlagged,
       mergeTransactions,
       splitTransaction,
+      splitExistingExpense,
       getTransactionCaptures,
       createCustomCategory,
       saveCapturedExpense,
@@ -998,6 +1033,7 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
       rejectFlagged,
       mergeTransactions,
       splitTransaction,
+      splitExistingExpense,
       getTransactionCaptures,
       createCustomCategory,
       saveCapturedExpense,

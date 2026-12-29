@@ -8,8 +8,6 @@ import {
   EyeOff,
   Lock,
   Plus,
-  Sparkles,
-  Split,
   Users,
   User as UserIcon,
 } from 'lucide-react-native';
@@ -47,7 +45,6 @@ import {
 } from '../../src/expenses/history';
 import { formatIstDateTime } from '../../src/expenses/money';
 import { useFamily } from '../../src/family/FamilyProvider';
-import { requestOpenAiSheet } from '../../src/insights/aiChatStore';
 import {
   fetchBillReminders,
   getUpcomingReminders,
@@ -431,32 +428,21 @@ export default function HomeScreen() {
               {mode === 'family' ? 'Paid by you' : 'Paid for family'}:{' '}
               {maskText(formatIndianCurrency(personalPaidTotalPaise))}
             </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              {mode === 'personal' ? (
-                <Pressable testID="home-see-breakdown" onPress={() => setBreakdownOpen(true)}>
-                  <Text style={[styles.heroFooterLink, { fontFamily: fonts.bold }]}>
-                    Breakdown
-                  </Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Ask AI"
-                onPress={requestOpenAiSheet}
-                style={styles.askAiHeroPill}
-              >
-                <Sparkles size={13} color="#FFFFFF" />
-                <Text style={[styles.heroPillText, { fontFamily: fonts.bold }]}>Ask AI</Text>
+            {mode === 'personal' ? (
+              <Pressable testID="home-see-breakdown" onPress={() => setBreakdownOpen(true)}>
+                <Text style={[styles.heroFooterLink, { fontFamily: fonts.bold }]}>
+                  Breakdown
+                </Text>
               </Pressable>
-            </View>
+            ) : null}
           </View>
         </View>
 
-        {/* Quick Actions: Split expense + Spend analysis */}
+        {/* Quick Actions: Add expense + Spend analysis */}
         <View style={styles.quickRow}>
           <Pressable
-            testID="home-quick-split"
-            onPress={() => router.push('/expense/add?mode=split')}
+            testID="home-quick-add"
+            onPress={() => router.push('/expense/add')}
             style={[
               styles.quickActionBtn,
               {
@@ -468,14 +454,14 @@ export default function HomeScreen() {
             ]}
           >
             <View style={[styles.quickIconCircle, { backgroundColor: colors.softPrimary }]}>
-              <Split size={18} color={colors.primary} />
+              <Plus size={18} color={colors.primary} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.quickTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                Split expense
+                Add expense
               </Text>
               <Text style={[styles.quickSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                Divide a bill
+                Quick log
               </Text>
             </View>
           </Pressable>
@@ -626,35 +612,42 @@ export default function HomeScreen() {
               Needs review ({flaggedOwn.length})
             </Text>
             {flaggedOwn.map((item) => (
-              <Card key={item.id} tone="pink">
-                <View style={{ gap: spacing.sm }}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.itemTitle, { color: colors.onAccent, fontFamily: fonts.bold }]}>
-                        {item.category_name ?? 'Uncategorised'}
-                      </Text>
-                      <Text style={[styles.itemSub, { color: colors.onAccent, fontFamily: fonts.medium }]}>
-                        {item.note ?? 'Unclear entry'} · {formatIstDateTime(item.occurred_at)}
-                      </Text>
+              <Pressable
+                key={item.id}
+                onPress={() =>
+                  router.push({ pathname: '/expense/[id]', params: { id: item.id } })
+                }
+              >
+                <Card tone="pink">
+                  <View style={{ gap: spacing.sm }}>
+                    <View style={styles.rowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.itemTitle, { color: colors.onAccent, fontFamily: fonts.bold }]}>
+                          {item.category_name ?? 'Uncategorised'}
+                        </Text>
+                        <Text style={[styles.itemSub, { color: colors.onAccent, fontFamily: fonts.medium }]}>
+                          {item.note ?? 'Unclear entry'} · {formatIstDateTime(item.occurred_at)} · Tap to edit
+                        </Text>
+                      </View>
+                      <Amount value={Number(item.amount)} size="md" onAccentBackground />
                     </View>
-                    <Amount value={Number(item.amount)} size="md" onAccentBackground />
+                    <View style={styles.flagActions}>
+                      <Button
+                        label="Approve"
+                        variant="green"
+                        onPress={() => void handleApprove(item.id)}
+                        style={{ flex: 1 }}
+                      />
+                      <Button
+                        label="Reject"
+                        variant="surface"
+                        onPress={() => void handleReject(item.id)}
+                        style={{ flex: 1 }}
+                      />
+                    </View>
                   </View>
-                  <View style={styles.flagActions}>
-                    <Button
-                      label="Approve"
-                      variant="green"
-                      onPress={() => void handleApprove(item.id)}
-                      style={{ flex: 1 }}
-                    />
-                    <Button
-                      label="Reject"
-                      variant="surface"
-                      onPress={() => void handleReject(item.id)}
-                      style={{ flex: 1 }}
-                    />
-                  </View>
-                </View>
-              </Card>
+                </Card>
+              </Pressable>
             ))}
           </View>
         ) : null}

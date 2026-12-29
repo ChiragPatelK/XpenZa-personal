@@ -132,10 +132,30 @@ function RootStack() {
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="join/[code]" options={{ headerShown: false }} />
-        <Stack.Screen name="expense/add" options={{ headerShown: false }} />
-        <Stack.Screen name="expense/text" options={{ headerShown: false }} />
-        <Stack.Screen name="expense/bill" options={{ headerShown: false }} />
-        <Stack.Screen name="expense/screenshot" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="expense/add"
+          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+        />
+        <Stack.Screen
+          name="expense/text"
+          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+        />
+        <Stack.Screen
+          name="expense/bill"
+          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+        />
+        <Stack.Screen
+          name="expense/screenshot"
+          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+        />
+        <Stack.Screen
+          name="expense/sms"
+          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+        />
+        <Stack.Screen
+          name="expense/statement"
+          options={{ headerShown: false, presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetCornerRadius: 24 }}
+        />
         <Stack.Screen name="expense/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
       </Stack>

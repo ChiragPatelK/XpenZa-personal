@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, ChevronRight } from 'lucide-react-native';
 import { useAuth } from '../../../src/auth/AuthProvider';
 import { getIstMonthKey } from '../../../src/budgets/calculations';
-import { Amount, Card, CategoryIconBadge, EmptyState } from '../../../src/components';
+import { Amount, Card, CategoryIconBadge, EmptyState, FloatingAIButton } from '../../../src/components';
 import { useExpenses } from '../../../src/expenses/ExpensesProvider';
 import {
   calculateAmountPaidPaise,
@@ -182,6 +182,7 @@ export default function MemberDetailScreen() {
           </Card>
         </View>
       </ScrollView>
+      <FloatingAIButton bottomOffset={18} onPress={() => router.push('/ask-ai')} />
     </SafeAreaView>
   );
 }
