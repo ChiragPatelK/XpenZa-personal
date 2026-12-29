@@ -64,64 +64,67 @@ It is designed around a shared household ledger where every member belongs to on
 ```
 XpenZa/
 ├── .github/workflows/ci.yml                # CI: typecheck, lint, jest, expo-doctor
-├── app/                                    # Expo Router screens
-│   ├── (auth)/                             # sign-in, reset-password
-│   ├── (tabs)/                             # Home (index), activity, budget, family
-│   ├── expense/                            # add, text, bill, screenshot, sms, statement, [id]
-│   ├── family/member/[id].tsx
-│   ├── analytics.tsx
-│   ├── ask-ai.tsx
-│   ├── features.tsx
-│   ├── join/[code].tsx
-│   ├── onboarding.tsx
-│   ├── reports.tsx
-│   ├── review.tsx
-│   └── settings.tsx
-├── src/                                    # Domain modules & providers
-│   ├── auth/
-│   ├── budgets/
-│   ├── capture/
-│   ├── components/
-│   ├── db/
-│   ├── demo/
-│   ├── expenses/
-│   ├── family/
-│   ├── insights/
-│   ├── lib/
-│   ├── money/
-│   ├── offline/
-│   ├── reports/
-│   ├── theme/
-│   ├── types/
-│   └── utils/
-├── supabase/
-│   ├── migrations/                         # 33 forward-only SQL migrations (0001–0033)
-│   └── functions/                          # 6 Deno Edge Functions
-│       ├── ask-ai/
-│       ├── parse-expense-text/
-│       ├── parse-screenshot/
-│       ├── parse-sms/
-│       ├── parse-statement/
-│       └── scan-bill/
-├── plugins/                                # withShareTarget, withSmsReader
-├── assets/
 ├── docs/                                   # Design & calculation specifications
-├── scripts/
-├── tests/                                  # Phase 1–15 test plans
-├── __mocks__/
-├── .env.example
-├── app.json
-├── eslint.config.js
-├── jest.config.js
-├── package.json
-└── tsconfig.json
+├── backend/
+│   └── supabase/
+│       ├── migrations/                     # 33 forward-only SQL migrations (0001–0033)
+│       └── functions/                      # 6 Deno Edge Functions
+│           ├── ask-ai/
+│           ├── parse-expense-text/
+│           ├── parse-screenshot/
+│           ├── parse-sms/
+│           ├── parse-statement/
+│           └── scan-bill/
+└── frontend/
+    └── mobile/                             # Expo / React Native app (com.xpenza.app)
+        ├── app/                            # Expo Router screens
+        │   ├── (auth)/                     # sign-in, reset-password
+        │   ├── (tabs)/                     # Home (index), activity, budget, family
+        │   ├── expense/                    # add, text, bill, screenshot, sms, statement, [id]
+        │   ├── family/member/[id].tsx
+        │   ├── analytics.tsx
+        │   ├── ask-ai.tsx
+        │   ├── features.tsx
+        │   ├── join/[code].tsx
+        │   ├── onboarding.tsx
+        │   ├── reports.tsx
+        │   ├── review.tsx
+        │   └── settings.tsx
+        ├── src/                            # Domain modules & providers
+        │   ├── auth/
+        │   ├── budgets/
+        │   ├── capture/
+        │   ├── components/
+        │   ├── db/
+        │   ├── demo/
+        │   ├── expenses/
+        │   ├── family/
+        │   ├── insights/
+        │   ├── lib/
+        │   ├── money/
+        │   ├── offline/
+        │   ├── reports/
+        │   ├── theme/
+        │   ├── types/
+        │   └── utils/
+        ├── plugins/                        # withShareTarget, withSmsReader
+        ├── assets/
+        ├── scripts/
+        ├── tests/                          # Phase 1–15 test plans
+        ├── __mocks__/
+        ├── .env.example
+        ├── app.json
+        ├── eslint.config.js
+        ├── jest.config.js
+        ├── package.json
+        └── tsconfig.json
 ```
 
 ---
 
-## Backend Overview (`supabase/`)
+## Backend Overview (`backend/supabase/`)
 
-### Database Migrations (`supabase/migrations/0001` – `0033`)
+### Database Migrations (`backend/supabase/migrations/0001` – `0033`)
 Forward-only PostgreSQL migrations covering:
 - Core schema, RLS policies, and masked views for private expenses (`0001`–`0002`)
 - Default seeds, grants, and signup profile triggers (`0003`–`0005`)
@@ -129,7 +132,7 @@ Forward-only PostgreSQL migrations covering:
 - Budget alerts, member budgets, text capture, vendor rules, and bill scan RPCs (`0009`–`0012`)
 - Expense splitting (`0031`) and owner/family monthly income (`0032`–`0033`)
 
-### Edge Functions (`supabase/functions/`)
+### Edge Functions (`backend/supabase/functions/`)
 - `ask-ai`: AI financial assistant queries
 - `parse-expense-text`: Natural-language EN/HI/Hinglish expense parser
 - `parse-screenshot`: Payment screenshot extraction
@@ -144,13 +147,14 @@ Forward-only PostgreSQL migrations covering:
 ### Prerequisites
 - Node.js 22+
 - Android Studio / Android SDK (for local Android dev-client builds)
-- A Supabase project with the migrations in `supabase/migrations/` applied
+- A Supabase project with the migrations in `backend/supabase/migrations/` applied
 
 ### 1. Configure Environment
 ```powershell
+cd frontend/mobile
 cp .env.example .env
 ```
-Fill in your Supabase credentials in `.env`:
+Fill in your Supabase credentials in `frontend/mobile/.env`:
 ```env
 EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
@@ -159,6 +163,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ### 2. Install Dependencies & Verify
 ```powershell
+cd frontend/mobile
 npm ci
 npm run typecheck
 npm run lint
@@ -167,6 +172,7 @@ npm test -- --runInBand --watchAll=false
 
 ### 3. Run the App
 ```powershell
+cd frontend/mobile
 npx expo start --dev-client
 # Or build & run directly on Android:
 npm run android
@@ -176,7 +182,7 @@ npm run android
 
 ## CI/CD Verification
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on pushes and pull requests to `main`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on pushes and pull requests to `main` with `working-directory: frontend/mobile`:
 1. `npm ci`
 2. `npm run typecheck` (`tsc --noEmit`)
 3. `npm run lint` (`eslint .`)
@@ -186,10 +192,10 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pushes and pull requests to 
 ---
 
 ## Documentation
-- [Architecture](ARCHITECTURE.md)
-- [Database Migration Guide](DATABASE_MIGRATION_GUIDE.md)
-- [Testing Guide](TESTING.md)
-- [Backup and Recovery](BACKUP_AND_RECOVERY.md)
-- [Release Checklist](RELEASE_CHECKLIST.md)
-- [V2 Feature Inventory](V2_FEATURE_INVENTORY.md)
-- [V2 Progress](V2_PROGRESS.md)
+- [Architecture](frontend/mobile/ARCHITECTURE.md)
+- [Database Migration Guide](frontend/mobile/DATABASE_MIGRATION_GUIDE.md)
+- [Testing Guide](frontend/mobile/TESTING.md)
+- [Backup and Recovery](frontend/mobile/BACKUP_AND_RECOVERY.md)
+- [Release Checklist](frontend/mobile/RELEASE_CHECKLIST.md)
+- [V2 Feature Inventory](frontend/mobile/V2_FEATURE_INVENTORY.md)
+- [V2 Progress](frontend/mobile/V2_PROGRESS.md)

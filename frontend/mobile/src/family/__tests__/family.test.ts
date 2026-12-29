@@ -25,7 +25,7 @@ describe('Family invite helpers', () => {
 
 describe('Phase 4 SQL security checks', () => {
   const rpcsSql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0006_family_rpcs.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0006_family_rpcs.sql'),
     'utf8'
   );
 

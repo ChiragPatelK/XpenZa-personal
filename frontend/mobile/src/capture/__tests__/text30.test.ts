@@ -126,11 +126,11 @@ describe('Phase 8: 30 English, Hindi, and Hinglish test sentences', () => {
 
 describe('Phase 8 Edge Function & SQL security checks', () => {
   const edgeTs = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/functions/parse-expense-text/index.ts'),
+    path.resolve(__dirname, '../../../../../backend/supabase/functions/parse-expense-text/index.ts'),
     'utf8'
   );
   const sql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0011_text_capture_and_vendor_rules.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0011_text_capture_and_vendor_rules.sql'),
     'utf8'
   );
 

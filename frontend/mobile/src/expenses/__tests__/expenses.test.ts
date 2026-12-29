@@ -33,7 +33,7 @@ describe('Phase 5 paise money helpers', () => {
 
 describe('Phase 5 SQL security checks', () => {
   const sql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0007_expense_security.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0007_expense_security.sql'),
     'utf8'
   );
 

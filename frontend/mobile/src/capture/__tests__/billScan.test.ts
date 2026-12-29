@@ -127,11 +127,11 @@ describe('Phase 9 made-up bills: math, tax, discount, mismatch, and duplicates',
 
 describe('Phase 9 Edge Function & SQL security checks', () => {
   const edgeTs = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/functions/scan-bill/index.ts'),
+    path.resolve(__dirname, '../../../../../backend/supabase/functions/scan-bill/index.ts'),
     'utf8'
   );
   const sql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0012_bill_scan_rpc.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0012_bill_scan_rpc.sql'),
     'utf8'
   );
 

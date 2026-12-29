@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const MIGRATIONS_DIR = path.resolve(__dirname, '../../../supabase/migrations');
+const MIGRATIONS_DIR = path.resolve(__dirname, '../../../../../backend/supabase/migrations');
 
 const EXPECTED_TABLES = [
   'profiles',

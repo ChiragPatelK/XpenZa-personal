@@ -166,7 +166,7 @@ describe('Phase 7 budget & dashboard calculations', () => {
 
 describe('Phase 7 SQL trigger checks', () => {
   const sql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0010_member_budgets.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0010_member_budgets.sql'),
     'utf8'
   );
 

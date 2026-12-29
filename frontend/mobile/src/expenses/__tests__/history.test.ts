@@ -115,7 +115,7 @@ describe('Phase 6 history helpers', () => {
 
 describe('Phase 6 SQL migration checks', () => {
   const sql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0008_merge_split_categories.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0008_merge_split_categories.sql'),
     'utf8'
   );
 

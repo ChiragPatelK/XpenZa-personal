@@ -4,11 +4,11 @@ import { fallbackImageFingerprint } from '../shareBridge';
 
 describe('Phase 10 screenshot sharing & dedup checks', () => {
   const edgeTs = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/functions/parse-screenshot/index.ts'),
+    path.resolve(__dirname, '../../../../../backend/supabase/functions/parse-screenshot/index.ts'),
     'utf8'
   );
   const sql = fs.readFileSync(
-    path.resolve(__dirname, '../../../supabase/migrations/0013_screenshot_dedup_rpc.sql'),
+    path.resolve(__dirname, '../../../../../backend/supabase/migrations/0013_screenshot_dedup_rpc.sql'),
     'utf8'
   );
   const pluginJs = fs.readFileSync(
