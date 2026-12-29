@@ -1,8 +1,8 @@
-jest.mock('../../lib/supabase', () => ({ supabase: {} }));
-
 import type { ExpenseListItem } from '../../expenses/ExpensesProvider';
 import type { ShareAllocation } from '../../expenses/financialEngine';
 import { answerFinancialQuestion, type AiContextSnapshot } from '../aiQueryEngine';
+
+jest.mock('../../lib/supabase', () => ({ supabase: {} }));
 
 function makeTx(partial: Partial<ExpenseListItem> & { id: string; amount: number }): ExpenseListItem {
   return {

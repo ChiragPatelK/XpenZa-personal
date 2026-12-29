@@ -99,11 +99,11 @@ export default function HomeScreen() {
   const [reminders, setReminders] = useState<BillReminder[]>([]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
     void fetchBillReminders().then((r) => {
       if (!r.error) setReminders(r.reminders);
     });
-  }, [user, expenses]);
+  }, [user?.id]);
 
   const upcomingBills = useMemo(() => getUpcomingReminders(reminders, 7), [reminders]);
   const monthPrefix = getIstMonthKey();

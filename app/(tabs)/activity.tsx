@@ -625,6 +625,10 @@ export default function ActivityTabScreen() {
         data={dayGroups}
         keyExtractor={(group) => group.dateKey}
         ListHeaderComponent={listHeader}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={() => void refreshExpenses()} />
         }
