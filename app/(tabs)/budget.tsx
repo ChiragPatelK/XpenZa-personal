@@ -25,6 +25,7 @@ import {
   Toast,
 } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import { formatIndianCurrency } from '../../src/expenses/financialEngine';
 import { paiseToAmountString, parseAmountToPaise } from '../../src/expenses/money';
 import { useFamily } from '../../src/family/FamilyProvider';
 import { BillRemindersSection } from '../../src/money/BillRemindersSection';
@@ -222,7 +223,7 @@ export default function BudgetTabScreen() {
           <View style={{ gap: spacing.sm }}>
             <View style={styles.chipRow}>
               <Chip
-                label="Family (Heads)"
+                label="Family"
                 tone="yellow"
                 selected={effectiveScope === 'family'}
                 onPress={() => {
@@ -231,7 +232,7 @@ export default function BudgetTabScreen() {
                 }}
               />
               <Chip
-                label="Member budgets"
+                label="My budget"
                 tone="blue"
                 selected={effectiveScope === 'personal'}
                 onPress={() => {
@@ -333,7 +334,7 @@ export default function BudgetTabScreen() {
                     Budgeted spending
                   </Text>
                   <Text style={[styles.walletColValue, { fontFamily: fonts.bold }]}>
-                    ₹{(summary.spentInBudgetedPaise / 100).toLocaleString('en-IN')}
+                    {formatIndianCurrency(summary.spentInBudgetedPaise)}
                   </Text>
                 </View>
                 <View style={styles.walletVertDivider} />
@@ -342,24 +343,59 @@ export default function BudgetTabScreen() {
                     Total budget
                   </Text>
                   <Text style={[styles.walletColValue, { fontFamily: fonts.bold }]}>
-                    ₹{(summary.totalBudgetPaise / 100).toLocaleString('en-IN')}
+                    {formatIndianCurrency(summary.totalBudgetPaise)}
                   </Text>
                 </View>
               </View>
+              {isCurrent && summary.overspendPaise === 0 ? (
+                <Text style={[styles.walletColLabel, { fontFamily: fonts.medium, marginTop: 6 }]}>
+                  Available per day: {formatIndianCurrency(summary.dailySafeLimitPaise)} · {summary.daysLeftInMonth} days left
+                </Text>
+              ) : null}
             </Card>
           );
         })() : (
-          <EmptyState
-            icon={<PiggyBank size={24} color={colors.onAccent} strokeWidth={2.5} />}
-            title="No budgets for this month"
-            description={
-              canManage
-                ? 'Set a monthly budget per family category to track jars and your daily limit.'
-                : 'Ask your Primary head or Co-head to set monthly category budgets.'
-            }
-            actionLabel={canManage ? 'Set first budget' : undefined}
-            onAction={canManage ? openCreateSheet : undefined}
-          />
+          <View style={{ gap: spacing.sm }}>
+            <EmptyState
+              icon={<PiggyBank size={24} color={colors.onAccent} strokeWidth={2.5} />}
+              title="No budgets for this month"
+              description={
+                canManage
+                  ? 'Set a monthly budget per family category to track jars and your daily limit.'
+                  : 'Ask your Primary head or Co-head to set monthly category budgets.'
+              }
+              actionLabel={canManage ? 'Set first budget' : undefined}
+              onAction={canManage ? openCreateSheet : undefined}
+            />
+            {canManage ? (() => {
+              const prevBudgets = budgets.filter(
+                (b) =>
+                  b.month === prevMonthKey &&
+                  (effectiveScope === 'family'
+                    ? b.member_id === null
+                    : b.member_id === (targetMemberId ?? user?.id))
+              );
+              if (prevBudgets.length === 0) return null;
+              return (
+                <Button
+                  label={`Copy ${formatMonthTitle(prevMonthKey)} budgets (${prevBudgets.length})`}
+                  variant="secondary"
+                  fullWidth
+                  onPress={async () => {
+                    for (const b of prevBudgets) {
+                      await upsertBudget(
+                        b.category_id,
+                        Math.round(Number(b.amount) * 100),
+                        selectedMonth,
+                        effectiveScope === 'personal' ? (targetMemberId ?? user?.id ?? null) : null
+                      );
+                    }
+                    setToast({ message: `Copied ${prevBudgets.length} budgets`, tone: 'green' });
+                  }}
+                />
+              );
+            })() : null}
+          </View>
         )}
 
         <Card tone="surface">
@@ -380,8 +416,7 @@ export default function BudgetTabScreen() {
                   },
                 ]}
               >
-                {comparison.diffPaise >= 0 ? '+' : '-'}₹
-                {(Math.abs(comparison.diffPaise) / 100).toLocaleString('en-IN')}
+                {formatIndianCurrency(comparison.diffPaise, true)}
               </Text>
               {comparison.percentChange !== null ? (
                 <Text style={[styles.subMuted, { color: colors.textMuted, fontFamily: fonts.regular }]}>
@@ -430,7 +465,7 @@ export default function BudgetTabScreen() {
                           </Text>
                           {jar.status === 'over' ? (
                             <Text style={[styles.statusLabel, { color: colors.red, fontFamily: fonts.bold }]}>
-                              Over ₹{((jar.spentPaise - jar.allocatedPaise) / 100).toLocaleString('en-IN')}
+                              Over {formatIndianCurrency(jar.spentPaise - jar.allocatedPaise)}
                             </Text>
                           ) : jar.status === 'close' ? (
                             <View style={styles.statusRow}>
@@ -441,7 +476,7 @@ export default function BudgetTabScreen() {
                             </View>
                           ) : null}
                           <Text style={[styles.subMuted, { color: colors.textMuted, fontFamily: fonts.regular }]}>
-                            Spent ₹{(jar.spentPaise / 100).toLocaleString('en-IN')} of ₹{(jar.allocatedPaise / 100).toLocaleString('en-IN')}
+                            Spent {formatIndianCurrency(jar.spentPaise)} of {formatIndianCurrency(jar.allocatedPaise)}
                           </Text>
                         </View>
                         {canManage ? (

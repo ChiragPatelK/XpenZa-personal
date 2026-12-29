@@ -115,9 +115,66 @@ export default function SignInScreen() {
             <Text style={[styles.brand, { color: colors.text, fontFamily: fonts.bold }]}>
               XpenZa
             </Text>
-            <Text style={[styles.tagline, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-              Family expense tracker · Sign in to continue
+            <Text style={[styles.tagline, { color: colors.text, fontFamily: fonts.bold, fontSize: 20 }]}>
+              Every family expense, in one place.
             </Text>
+            <Text style={[styles.tagline, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+              Track spending, split bills and stay on budget together.
+            </Text>
+          </View>
+
+          {/* Compact Miniature Wallet Cards Preview */}
+          <View style={{ height: 96, justifyContent: 'flex-end' }}>
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 16,
+                right: 16,
+                height: 52,
+                borderRadius: 16,
+                backgroundColor: colors.personalCard,
+                paddingHorizontal: 14,
+                paddingTop: 8,
+              }}
+            >
+              <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 11, fontFamily: fonts.semibold }}>
+                Personal view · Split shares
+              </Text>
+            </View>
+            <View
+              style={{
+                height: 68,
+                borderRadius: 18,
+                backgroundColor: colors.walletCard,
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <View>
+                <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontFamily: fonts.medium }}>
+                  Family spending
+                </Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 20, fontFamily: fonts.bold }}>
+                  ₹24,500
+                </Text>
+              </View>
+              <View
+                style={{
+                  backgroundColor: 'rgba(255,255,255,0.18)',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontFamily: fonts.semibold }}>
+                  On budget
+                </Text>
+              </View>
+            </View>
           </View>
 
           {!isConfigured ? (

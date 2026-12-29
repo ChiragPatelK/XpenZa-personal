@@ -1,17 +1,24 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Tabs, useFocusEffect, usePathname, useRouter } from 'expo-router';
+import { useAuth } from '../../src/auth/AuthProvider';
+import { useBudgets } from '../../src/budgets/BudgetsProvider';
 import {
   AskAISheet,
   CaptureAction,
-  FloatingAIButton,
   QuickCaptureSheet,
   TabBar,
   TabKey,
   Toast,
 } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
-import { setAiReturnToSheet, useAiChatStore } from '../../src/insights/aiChatStore';
+import { useFamily } from '../../src/family/FamilyProvider';
+import {
+  registerAiContextSnapshot,
+  setAiReturnToSheet,
+  setAiSheetOpen,
+  useAiChatStore,
+} from '../../src/insights/aiChatStore';
 import { useTheme } from '../../src/theme/ThemeProvider';
 
 function pathToTab(pathname: string): TabKey {
@@ -25,11 +32,38 @@ export default function TabsLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const { theme } = useTheme();
-  const { lastDeleted, undoLastDelete, clearLastDeleted } = useExpenses();
+  const { user } = useAuth();
+  const { family, members, myRole } = useFamily();
+  const {
+    expenses,
+    sharesByTxId,
+    categories,
+    lastDeleted,
+    undoLastDelete,
+    clearLastDeleted,
+  } = useExpenses();
+  const { budgets } = useBudgets();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [aiSheetOpen, setAiSheetOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const { returnToSheetOnClose } = useAiChatStore();
+  const { returnToSheetOnClose, sheetOpen: aiSheetOpen } = useAiChatStore();
+
+  useEffect(() => {
+    if (user?.id && family?.id) {
+      registerAiContextSnapshot({
+        userId: user.id,
+        familyId: family.id,
+        expenses,
+        sharesByTxId,
+        categories,
+        members: members.map((m) => ({ user_id: m.user_id, profile_name: m.profile_name })),
+        budgets,
+        reminders: [],
+        isHead: myRole === 'primary_head' || myRole === 'co_head',
+      });
+    } else {
+      registerAiContextSnapshot(null);
+    }
+  }, [user?.id, family?.id, expenses, sharesByTxId, categories, members, budgets, myRole]);
 
   useFocusEffect(
     useCallback(() => {
@@ -54,6 +88,14 @@ export default function TabsLayout() {
     setSheetOpen(false);
     if (action === 'cash') {
       router.push('/expense/add');
+      return;
+    }
+    if (action === 'split') {
+      router.push('/expense/add?mode=split');
+      return;
+    }
+    if (action === 'private') {
+      router.push('/expense/add?mode=private');
       return;
     }
     if (action === 'text') {
@@ -87,7 +129,8 @@ export default function TabsLayout() {
           <TabBar
             activeTab={activeTab}
             onSelectTab={handleSelectTab}
-            onPressAdd={() => router.push('/expense/add')}
+            onPressAdd={() => setSheetOpen(true)}
+            onLongPressAdd={() => router.push('/expense/add')}
           />
         )}
       >
@@ -96,8 +139,6 @@ export default function TabsLayout() {
         <Tabs.Screen name="budget" options={{ title: 'Budget' }} />
         <Tabs.Screen name="family" options={{ title: 'Family' }} />
       </Tabs>
-
-      <FloatingAIButton onPress={() => setAiSheetOpen(true)} />
 
       <AskAISheet
         visible={aiSheetOpen}
@@ -108,6 +149,7 @@ export default function TabsLayout() {
           setAiSheetOpen(false);
           router.push('/ask-ai');
         }}
+        onNavigate={(p, prms) => router.push({ pathname: p as never, params: prms })}
       />
 
       {lastDeleted ? (

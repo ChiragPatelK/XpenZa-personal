@@ -5,7 +5,7 @@ import { getIstDateKey } from '../utils/istDate';
 
 export { getIstDateKey };
 
-export type ActivityTypeFilter = 'all' | 'expense' | 'income';
+export type ActivityTypeFilter = 'all' | 'expense' | 'split';
 
 export interface HistoryFilters {
   query: string;
@@ -44,8 +44,19 @@ export function filterTransactions(
   const q = filters.query.trim().toLowerCase();
 
   return items.filter((item) => {
-    if (filters.typeFilter !== 'all' && item.type !== filters.typeFilter) {
+    // Income and legacy transfers (allowances/loans) are excluded from active expense timelines
+    if (item.type === 'income' || item.type === 'transfer') {
       return false;
+    }
+
+    if (filters.typeFilter === 'expense') {
+      if (item.type !== 'expense' || (item.split_method && item.split_method !== 'none')) {
+        return false;
+      }
+    } else if (filters.typeFilter === 'split') {
+      if (!item.split_method || item.split_method === 'none') {
+        return false;
+      }
     }
 
     if (filters.privateOnly && !item.is_private) {

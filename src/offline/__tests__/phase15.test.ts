@@ -173,7 +173,7 @@ describe('Phase 15 / V2 Phase 2 Offline SQLite Queue, Reports & 1-Year Performan
     const html = buildMonthlyReportHtml(yearData, monthKey, 'Patel Family', 'u-1');
 
     expect(csv).toContain('Date,Owner,Type,Category,Note,Payment Method,Amount (INR)');
-    expect(csv).toContain('Private');
+    expect(csv).not.toContain('Private');
     expect(html).toContain('XpenZa Monthly Report');
     expect(html).toContain('Patel Family');
   });

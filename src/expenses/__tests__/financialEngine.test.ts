@@ -7,6 +7,8 @@ import {
   calculatePersonalBreakdown,
   calculateRefundAllocations,
   formatIndianCurrency,
+  getNoSpendDays,
+  getRecurringExpenses,
   validateCustomSplit,
   type ShareAllocation,
 } from '../financialEngine';
@@ -119,5 +121,53 @@ describe('Phase 2 Financial Splitting Engine', () => {
     ]);
     expect(allocs.reduce((s, a) => s + a.sharePaise, 0)).toBe(10000);
     expect(formatIndianCurrency(3329813)).toBe('₹33,298.13');
+  });
+
+  test('controlled family reconciliation: A=900 split 3 ways, B=600, C=400 private, then 300 refund', () => {
+    const baseTxs = [
+      makeTx({ id: 'tx-a', user_id: 'a', amount: 900 }),
+      makeTx({ id: 'tx-b', user_id: 'b', amount: 600 }),
+      makeTx({ id: 'tx-c', user_id: 'c', amount: 400, is_private: true }),
+    ];
+    const shares = new Map<string, ShareAllocation[]>([
+      [
+        'tx-a',
+        [
+          { userId: 'a', sharePaise: 30000 },
+          { userId: 'b', sharePaise: 30000 },
+          { userId: 'c', sharePaise: 30000 },
+        ],
+      ],
+    ]);
+
+    expect(calculateFamilySpendingPaise(baseTxs, '2026-12')).toBe(150000);
+    expect(calculatePersonalBreakdown(baseTxs, shares, 'a', '2026-12').totalPaise).toBe(30000);
+    expect(calculatePersonalBreakdown(baseTxs, shares, 'b', '2026-12').totalPaise).toBe(90000);
+    expect(calculatePersonalBreakdown(baseTxs, shares, 'c', '2026-12').totalPaise).toBe(70000);
+    expect(calculateAmountPaidPaise(baseTxs, 'a', '2026-12')).toBe(90000);
+    expect(calculateAmountPaidPaise(baseTxs, 'b', '2026-12')).toBe(60000);
+    expect(calculateAmountPaidPaise(baseTxs, 'c', '2026-12')).toBe(0);
+
+    const withRefund = [
+      ...baseTxs,
+      makeTx({ id: 'tx-ref', user_id: 'a', type: 'refund', amount: 300, refund_of_id: 'tx-a' }),
+    ];
+    expect(calculateFamilySpendingPaise(withRefund, '2026-12')).toBe(120000);
+    expect(calculatePersonalBreakdown(withRefund, shares, 'a', '2026-12').totalPaise).toBe(20000);
+    expect(calculatePersonalBreakdown(withRefund, shares, 'b', '2026-12').totalPaise).toBe(80000);
+    expect(calculatePersonalBreakdown(withRefund, shares, 'c', '2026-12').totalPaise).toBe(60000);
+  });
+
+  test('no-spend days and recurring expense detection', () => {
+    const txs = [
+      makeTx({ id: 'r1', note: 'Jio Fiber', occurred_at: '2026-11-05T10:00:00+05:30', amount: 999 }),
+      makeTx({ id: 'r2', note: 'Jio Fiber', occurred_at: '2026-12-05T10:00:00+05:30', amount: 999 }),
+    ];
+    const noSpend = getNoSpendDays(txs, '2026-12', 'family', 'chirag', '2026-12-10');
+    expect(noSpend).toEqual({ activeDays: 1, noSpendDays: 9, elapsedDays: 10 });
+    const rec = getRecurringExpenses(txs);
+    expect(rec.length).toBe(1);
+    expect(rec[0].frequency).toBe('monthly');
+    expect(rec[0].avgAmountPaise).toBe(99900);
   });
 });

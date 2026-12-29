@@ -46,6 +46,8 @@ export interface Category {
   id: string;
   family_id: string | null;
   name: string;
+  icon?: string | null;
+  color?: string | null;
 }
 
 export interface Vendor {

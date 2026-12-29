@@ -17,10 +17,11 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { computeBudgetDashboard, getIstMonthKey } from '../../src/budgets/calculations';
+import { getIstMonthKey } from '../../src/budgets/calculations';
 import { Amount, BottomSheet, Button, Card, Chip, Input, Toast } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
+  calculateFamilySpendingPaise,
   calculateMemberContributions,
   formatIndianCurrency,
 } from '../../src/expenses/financialEngine';
@@ -69,9 +70,8 @@ export default function FamilyTabScreen() {
     null
   );
 
-  const { expenses, sharesByTxId, categories } = useExpenses();
+  const { expenses, sharesByTxId } = useExpenses();
   const isPrimaryHead = myRole === 'primary_head';
-  const isHead = myRole === 'primary_head' || myRole === 'co_head';
   const currentMonthKey = getIstMonthKey();
   const memberContributions = useMemo(
     () =>
@@ -92,16 +92,8 @@ export default function FamilyTabScreen() {
     []
   );
   const monthSpendPaise = useMemo(
-    () =>
-      computeBudgetDashboard({
-        transactions: expenses,
-        budgets: [],
-        categories,
-        monthKey: currentMonthKey,
-        scope: isHead ? 'family' : 'personal',
-        currentUserId: user?.id ?? null,
-      }).totalNetSpendPaise,
-    [expenses, categories, currentMonthKey, isHead, user?.id]
+    () => calculateFamilySpendingPaise(expenses, currentMonthKey),
+    [expenses, currentMonthKey]
   );
 
   const handleCreate = async () => {
@@ -364,15 +356,23 @@ export default function FamilyTabScreen() {
 
             <View style={{ gap: spacing.sm }}>
               <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                Members ({members.length})
+                Members &amp; contributions ({monthLabel})
               </Text>
               <Card tone="surface" padded={false}>
                 {members.map((m, idx) => {
                   const isMe = m.user_id === user?.id;
                   const initials = (m.profile_name || 'M').trim().slice(0, 2).toUpperCase();
+                  const contrib = memberContributions.find((c) => c.userId === m.user_id);
+                  const paidPaise = contrib?.paidPaise ?? 0;
+                  const sharePaise = contrib?.sharePaise ?? 0;
+                  const pct =
+                    monthSpendPaise > 0 ? Math.round((paidPaise * 100) / monthSpendPaise) : 0;
                   return (
-                    <View
+                    <Pressable
                       key={m.id}
+                      onPress={() =>
+                        router.push({ pathname: '/family/member/[id]', params: { id: m.user_id } })
+                      }
                       style={[
                         styles.memberRow,
                         {
@@ -388,7 +388,7 @@ export default function FamilyTabScreen() {
                           {initials}
                         </Text>
                       </View>
-                      <View style={{ flex: 1 }}>
+                      <View style={{ flex: 1, gap: 2 }}>
                         <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold }]}>
                           {m.profile_name}
                           {isMe ? ' (You)' : ''}
@@ -397,6 +397,9 @@ export default function FamilyTabScreen() {
                           {ROLE_LABELS[m.role]}
                           {m.relation ? ` · ${m.relation}` : ''}
                         </Text>
+                        <Text style={[styles.smallMuted, { color: colors.primary, fontFamily: fonts.semibold }]}>
+                          Paid {formatIndianCurrency(paidPaise)} ({pct}%) · Share {formatIndianCurrency(sharePaise)}
+                        </Text>
                       </View>
                       {isPrimaryHead && !isMe ? (
                         <Button
@@ -404,8 +407,10 @@ export default function FamilyTabScreen() {
                           variant="secondary"
                           onPress={() => setSelectedMember(m)}
                         />
-                      ) : null}
-                    </View>
+                      ) : (
+                        <ChevronRight size={18} color={colors.textMuted} />
+                      )}
+                    </Pressable>
                   );
                 })}
               </Card>
@@ -426,45 +431,6 @@ export default function FamilyTabScreen() {
                   router.push({ pathname: '/(tabs)/activity', params: { splitOnly: '1' } })
                 }
               />
-            </View>
-
-            <View style={{ gap: spacing.sm }}>
-              <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                Member contributions ({monthLabel})
-              </Text>
-              <Card tone="surface" padded={false}>
-                {memberContributions.map((c, idx) => (
-                  <View
-                    key={c.userId}
-                    style={[
-                      styles.memberRow,
-                      {
-                        paddingHorizontal: spacing.lg,
-                        paddingVertical: spacing.md,
-                        borderTopWidth: idx > 0 ? 1 : 0,
-                        borderTopColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold }]}>
-                        {c.userId === user?.id ? `${c.name} (You)` : c.name}
-                      </Text>
-                      <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                        Paid: {formatIndianCurrency(c.paidPaise)}
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                        Share
-                      </Text>
-                      <Text style={[styles.memberName, { color: colors.primary, fontFamily: fonts.bold }]}>
-                        {formatIndianCurrency(c.sharePaise)}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </Card>
             </View>
 
             <Button

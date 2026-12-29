@@ -19,6 +19,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  CategoryCreatorSheet,
   CategoryIconBadge,
   Chip,
   EmptyState,
@@ -27,6 +28,7 @@ import {
   Treemap,
 } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
+import { formatIndianCurrency } from '../../src/expenses/financialEngine';
 import {
   ActivityTypeFilter,
   calculateTotalsPaise,
@@ -109,8 +111,6 @@ export default function ActivityTabScreen() {
   const [merging, setMerging] = useState(false);
 
   const [catSheetOpen, setCatSheetOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
-  const [savingCat, setSavingCat] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
   );
@@ -186,7 +186,7 @@ export default function ActivityTabScreen() {
     ]
   );
 
-  const { netExpensePaise, incomePaise } = useMemo(
+  const { netExpensePaise } = useMemo(
     () => calculateTotalsPaise(filtered),
     [filtered]
   );
@@ -277,26 +277,6 @@ export default function ActivityTabScreen() {
     }
   };
 
-  const handleCreateCategory = async () => {
-    if (!newCategoryName.trim()) {
-      setToast({ message: 'Enter a category name', tone: 'red' });
-      return;
-    }
-    setSavingCat(true);
-    try {
-      const res = await createCustomCategory(newCategoryName);
-      if (res.error) {
-        setToast({ message: res.error, tone: 'red' });
-      } else {
-        setNewCategoryName('');
-        setCatSheetOpen(false);
-        setToast({ message: 'Custom category added', tone: 'green' });
-      }
-    } finally {
-      setSavingCat(false);
-    }
-  };
-
   const listHeader = (
     <View style={{ gap: spacing.md }}>
       <View style={styles.headerRow}>
@@ -367,7 +347,7 @@ export default function ActivityTabScreen() {
         returnKeyType="search"
       />
 
-      {/* All | Expenses | Income | Private Segmented Control */}
+      {/* All | Expenses | Split | Private Segmented Control */}
       <View
         style={[
           styles.segmentWrap,
@@ -378,7 +358,7 @@ export default function ActivityTabScreen() {
           [
             { key: 'all', label: 'All' },
             { key: 'expense', label: 'Expenses' },
-            { key: 'income', label: 'Income' },
+            { key: 'split', label: 'Split' },
             { key: 'private', label: 'Private' },
           ] as const
         ).map((seg) => {
@@ -558,26 +538,21 @@ export default function ActivityTabScreen() {
         </Card>
       ) : null}
 
-      {/* Totals Summary Bar */}
+      {/* Full-Width Spending Summary Bar */}
       <Card tone="surface">
-        <View style={styles.totalsRow}>
-          <View style={styles.totalCol}>
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1, gap: 2 }}>
             <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
-              NET SPENT ({filtered.length})
+              TOTAL EXPENSES ({filtered.length} MATCHING)
             </Text>
-            <Amount value={netExpensePaise / 100} size="lg" />
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={[styles.fullTotalAmt, { color: colors.text, fontFamily: fonts.bold }]}
+            >
+              {formatIndianCurrency(netExpensePaise)}
+            </Text>
           </View>
-          {incomePaise > 0 ? (
-            <>
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <View style={styles.totalCol}>
-                <Text style={[styles.totalLabel, { color: colors.textMuted, fontFamily: fonts.bold }]}>
-                  HISTORICAL INCOME
-                </Text>
-                <Amount value={incomePaise / 100} size="lg" polarity="income" showSign />
-              </View>
-            </>
-          ) : null}
         </View>
       </Card>
 
@@ -904,28 +879,15 @@ export default function ActivityTabScreen() {
         </ScrollView>
       </BottomSheet>
 
-      {/* New Custom Category BottomSheet */}
-      <BottomSheet
+      <CategoryCreatorSheet
         visible={catSheetOpen}
         onClose={() => setCatSheetOpen(false)}
-        title="New custom category"
-      >
-        <View style={{ gap: spacing.md }}>
-          <Input
-            label="Category name"
-            placeholder="e.g. Tuition, Pet Care"
-            value={newCategoryName}
-            onChangeText={setNewCategoryName}
-          />
-          <Button
-            label={savingCat ? 'Saving…' : 'Create category'}
-            variant="primary"
-            loading={savingCat}
-            disabled={savingCat}
-            onPress={() => void handleCreateCategory()}
-          />
-        </View>
-      </BottomSheet>
+        onCreate={async (nameVal, iconVal, colorVal) => {
+          const res = await createCustomCategory(nameVal, iconVal, colorVal);
+          if (!res.error) setToast({ message: `Added "${nameVal}"`, tone: 'green' });
+          return res;
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -968,10 +930,8 @@ const styles = StyleSheet.create({
   contextRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
   clearText: { fontSize: 13 },
-  totalsRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  totalCol: { flex: 1, gap: 2 },
+  fullTotalAmt: { fontSize: 28, lineHeight: 34, letterSpacing: -0.5 },
   totalLabel: { fontSize: 11, letterSpacing: 0.5 },
-  divider: { width: 1, height: 34 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   mapToggle: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   txCard: {

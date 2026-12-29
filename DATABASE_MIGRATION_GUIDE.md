@@ -17,3 +17,4 @@
 - `supabase/migrations/0027_atomic_budget_upsert.sql`: Adds atomic `upsert_budget` RPC with advisory locking and budget alert evaluation.
 - `supabase/migrations/0028_fix_bill_scan_doc_lookup.sql`: Fixes deterministic UUID lookup in `save_bill_scan` replacing `max(uuid)`.
 - `supabase/migrations/0029_family_expense_splitting.sql`: Adds `paid_by` and `split_method` on `transactions`, creates `public.transaction_shares` with RLS, and adds atomic/idempotent `save_shared_expense` RPC.
+- `supabase/migrations/0030_category_icon_color.sql`: Adds `icon` and `color` columns on `public.categories` and updates `create_custom_category(p_name, p_icon, p_color)`.

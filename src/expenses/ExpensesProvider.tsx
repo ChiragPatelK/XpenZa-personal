@@ -75,7 +75,7 @@ interface ExpensesContextValue {
   mergeTransactions: (keepId: string, mergeId: string) => Promise<{ error: string | null }>;
   splitTransaction: (keepId: string, captureId: string) => Promise<{ error: string | null }>;
   getTransactionCaptures: (transactionId: string) => Promise<Capture[]>;
-  createCustomCategory: (name: string) => Promise<{ error: string | null }>;
+  createCustomCategory: (name: string, icon?: string, color?: string) => Promise<{ error: string | null }>;
   saveCapturedExpense: (input: {
     clientId: string;
     amountPaise: number;
@@ -637,10 +637,13 @@ export function ExpensesProvider({ children }: { children: React.ReactNode }) {
   );
 
   const createCustomCategory = useCallback(
-    async (name: string): Promise<{ error: string | null }> => {
+    async (name: string, icon?: string, color?: string): Promise<{ error: string | null }> => {
       if (!user) return { error: 'Not signed in' };
       try {
-        const { error } = await supabase.rpc('create_custom_category', { p_name: name });
+        const params: Record<string, unknown> = { p_name: name };
+        if (icon) params.p_icon = icon;
+        if (color) params.p_color = color;
+        const { error } = await supabase.rpc('create_custom_category', params);
         if (error) return { error: formatAuthError(error) };
         await refreshExpenses();
         return { error: null };

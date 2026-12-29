@@ -25,6 +25,7 @@ export interface AskAISheetProps {
   activeTab: TabKey;
   onClose: () => void;
   onExpand: () => void;
+  onNavigate?: (pathname: string, params?: Record<string, string>) => void;
 }
 
 const CONTEXT_SUGGESTIONS: Record<TabKey, string[]> = {
@@ -34,7 +35,7 @@ const CONTEXT_SUGGESTIONS: Record<TabKey, string[]> = {
   family: ['How much did we spend on shared expenses?', 'Who paid the most this month?'],
 };
 
-export function AskAISheet({ visible, activeTab, onClose, onExpand }: AskAISheetProps) {
+export function AskAISheet({ visible, activeTab, onClose, onExpand, onNavigate }: AskAISheetProps) {
   const { theme } = useTheme();
   const { colors, fonts, radii, spacing, touchTarget } = theme;
   const { messages, draft, asking } = useAiChatStore();
@@ -43,7 +44,7 @@ export function AskAISheet({ visible, activeTab, onClose, onExpand }: AskAISheet
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
         style={styles.overlay}
       >
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close Ask XpenZa" />
@@ -115,28 +116,44 @@ export function AskAISheet({ visible, activeTab, onClose, onExpand }: AskAISheet
               </View>
             ) : (
               messages.slice(-4).map((m) => (
-                <View
-                  key={m.id}
-                  style={[
-                    styles.bubble,
-                    {
-                      backgroundColor: m.role === 'user' ? colors.walletCard : colors.background,
-                      borderRadius: radii.md,
-                      alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                    },
-                  ]}
-                >
-                  <Text
+                <View key={m.id} style={{ gap: 6, alignItems: m.role === 'user' ? 'flex-end' : 'flex-start' }}>
+                  <View
                     style={[
-                      styles.bubbleText,
+                      styles.bubble,
                       {
-                        color: m.role === 'user' ? colors.walletCardText : colors.text,
-                        fontFamily: fonts.medium,
+                        backgroundColor: m.role === 'user' ? colors.walletCard : colors.background,
+                        borderRadius: radii.md,
                       },
                     ]}
                   >
-                    {m.text}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.bubbleText,
+                        {
+                          color: m.role === 'user' ? colors.walletCardText : colors.text,
+                          fontFamily: fonts.medium,
+                        },
+                      ]}
+                    >
+                      {m.text}
+                    </Text>
+                  </View>
+                  {m.actions && m.actions.length > 0 ? (
+                    <View style={styles.suggestionsWrap}>
+                      {m.actions.map((act) => (
+                        <Chip
+                          key={act.label}
+                          label={act.label}
+                          tone="blue"
+                          selected
+                          onPress={() => {
+                            onClose();
+                            onNavigate?.(act.pathname, act.params);
+                          }}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               ))
             )}

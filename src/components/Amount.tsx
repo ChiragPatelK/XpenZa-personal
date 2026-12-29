@@ -43,7 +43,7 @@ export function Amount({
   style,
   testID,
 }: AmountProps) {
-  const { theme } = useTheme();
+  const { theme, hideAmounts } = useTheme();
   const { colors, fonts } = theme;
 
   const fontSizeMap: Record<AmountSize, number> = {
@@ -64,6 +64,9 @@ export function Amount({
   return (
     <Text
       testID={testID}
+      accessibilityLabel={hideAmounts ? 'Amount hidden' : undefined}
+      numberOfLines={1}
+      adjustsFontSizeToFit
       style={[
         {
           color,
@@ -75,7 +78,7 @@ export function Amount({
         style,
       ]}
     >
-      {formatInr(value, showSign, polarity)}
+      {hideAmounts ? '₹••••••' : formatInr(value, showSign, polarity)}
     </Text>
   );
 }

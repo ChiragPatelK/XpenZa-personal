@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Home,
@@ -16,6 +16,7 @@ export interface TabBarProps {
   activeTab: TabKey;
   onSelectTab: (tab: TabKey) => void;
   onPressAdd: () => void;
+  onLongPressAdd?: () => void;
 }
 
 const LEFT_TABS: { key: TabKey; label: string }[] = [
@@ -28,21 +29,31 @@ const RIGHT_TABS: { key: TabKey; label: string }[] = [
   { key: 'family', label: 'Family' },
 ];
 
-export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
+function triggerSelectionHaptic() {
+  if (Platform.OS === 'web') return;
+  try {
+    Vibration.vibrate(10);
+  } catch {
+    // ignore
+  }
+}
+
+export function TabBar({ activeTab, onSelectTab, onPressAdd, onLongPressAdd }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
-  const { colors, borders, radii, fonts, touchTarget } = theme;
+  const { colors, fonts, mode } = theme;
+  const isDark = mode === 'dark';
 
   const renderIcon = (key: TabKey, color: string) => {
     switch (key) {
       case 'index':
-        return <Home size={20} color={color} strokeWidth={2.5} />;
+        return <Home size={20} color={color} strokeWidth={2.2} />;
       case 'activity':
-        return <ListOrdered size={20} color={color} strokeWidth={2.5} />;
+        return <ListOrdered size={20} color={color} strokeWidth={2.2} />;
       case 'budget':
-        return <PiggyBank size={20} color={color} strokeWidth={2.5} />;
+        return <PiggyBank size={20} color={color} strokeWidth={2.2} />;
       case 'family':
-        return <Users size={20} color={color} strokeWidth={2.5} />;
+        return <Users size={20} color={color} strokeWidth={2.2} />;
     }
   };
 
@@ -57,11 +68,15 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
         accessibilityRole="tab"
         accessibilityState={{ selected: focused }}
         accessibilityLabel={tab.label}
-        onPress={() => onSelectTab(tab.key)}
+        onPress={() => {
+          triggerSelectionHaptic();
+          onSelectTab(tab.key);
+        }}
         style={[
           styles.tabItem,
-          {
-            minHeight: touchTarget.minSize,
+          focused && {
+            backgroundColor: isDark ? colors.surfaceAlt : colors.softPrimary,
+            borderRadius: 26,
           },
         ]}
       >
@@ -84,41 +99,52 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
-        styles.container,
+        styles.wrapper,
         {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-          borderTopWidth: borders.thin,
-          paddingBottom: Math.max(insets.bottom, 8),
+          bottom: Math.max(insets.bottom, 10) + 6,
         },
       ]}
     >
-      <View style={styles.row}>
+      <View
+        style={[
+          styles.capsule,
+          {
+            backgroundColor: isDark ? '#191B20' : colors.surface,
+            borderColor: isDark ? '#2E323A' : colors.border,
+            shadowColor: '#000000',
+          },
+        ]}
+      >
         {LEFT_TABS.map(renderTab)}
 
-        <View style={styles.addWrapper}>
-          <Pressable
-            testID="tab-add-button"
-            accessibilityRole="button"
-            accessibilityLabel="Add entry"
-            onPress={onPressAdd}
-            style={({ pressed }) => [
-              styles.addButton,
-              {
-                minWidth: touchTarget.minSize,
-                minHeight: touchTarget.minSize,
-                backgroundColor: colors.primary,
-                borderRadius: radii.md,
-                shadowColor: colors.shadow,
-                opacity: pressed ? 0.88 : 1,
-                transform: pressed ? [{ scale: 0.96 }] : [{ scale: 1 }],
-              },
-            ]}
-          >
-            <Plus size={24} color="#FFFFFF" strokeWidth={2.5} />
-          </Pressable>
-        </View>
+        <Pressable
+          testID="tab-add-button"
+          accessibilityRole="button"
+          accessibilityLabel="Add expense"
+          onPress={() => {
+            triggerSelectionHaptic();
+            onPressAdd();
+          }}
+          onLongPress={
+            onLongPressAdd
+              ? () => {
+                  triggerSelectionHaptic();
+                  onLongPressAdd();
+                }
+              : undefined
+          }
+          style={({ pressed }) => [
+            styles.addButton,
+            {
+              backgroundColor: colors.primary,
+              opacity: pressed ? 0.88 : 1,
+            },
+          ]}
+        >
+          <Plus size={22} color="#FFFFFF" strokeWidth={2.75} />
+        </Pressable>
 
         {RIGHT_TABS.map(renderTab)}
       </View>
@@ -127,40 +153,46 @@ export function TabBar({ activeTab, onSelectTab, onPressAdd }: TabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingTop: 8,
-    paddingHorizontal: 8,
+  wrapper: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    alignItems: 'center',
   },
-  row: {
+  capsule: {
+    width: '100%',
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 2,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 10,
   },
   tabItem: {
     flex: 1,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 4,
     gap: 2,
+    paddingHorizontal: 4,
   },
   tabLabel: {
-    fontSize: 12,
-  },
-  addWrapper: {
-    position: 'relative',
-    marginHorizontal: 4,
-    marginRight: 8,
-    marginBottom: 4,
-  },
-  addShadow: {
-    position: 'absolute',
+    fontSize: 11,
+    lineHeight: 13,
   },
   addButton: {
-    width: 58,
-    height: 58,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
+    marginHorizontal: 4,
   },
 });

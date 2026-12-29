@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import {
+  answerFinancialQuestion,
+  type AiActionLink,
+  type AiContextSnapshot,
+  type AiFollowUpContext,
+} from './aiQueryEngine';
 
 export interface AiChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  actions?: AiActionLink[];
 }
 
 interface AiChatState {
@@ -15,6 +22,7 @@ interface AiChatState {
   draft: string;
   asking: boolean;
   returnToSheetOnClose: boolean;
+  sheetOpen: boolean;
 }
 
 let state: AiChatState = {
@@ -25,16 +33,29 @@ let state: AiChatState = {
   draft: '',
   asking: false,
   returnToSheetOnClose: false,
+  sheetOpen: false,
 };
 
 let seq = 0;
+let contextSnapshot: AiContextSnapshot | null = null;
+let followUpContext: AiFollowUpContext | undefined;
 const listeners = new Set<() => void>();
+
+export function registerAiContextSnapshot(snap: AiContextSnapshot | null): void {
+  if (!snap || !state.activeUserId || snap.userId !== state.activeUserId) {
+    contextSnapshot = null;
+    return;
+  }
+  contextSnapshot = snap;
+}
 
 function notify() {
   for (const fn of listeners) fn();
 }
 
 export function resetAiChatStore(): void {
+  contextSnapshot = null;
+  followUpContext = undefined;
   state = {
     activeUserId: null,
     activeFamilyId: null,
@@ -43,6 +64,7 @@ export function resetAiChatStore(): void {
     draft: '',
     asking: false,
     returnToSheetOnClose: false,
+    sheetOpen: false,
   };
   notify();
 }
@@ -51,6 +73,8 @@ export function syncAiChatSession(userId: string | null, familyId: string | null
   if (state.activeUserId === userId && state.activeFamilyId === familyId) {
     return;
   }
+  contextSnapshot = null;
+  followUpContext = undefined;
   state = {
     activeUserId: userId,
     activeFamilyId: familyId,
@@ -59,12 +83,23 @@ export function syncAiChatSession(userId: string | null, familyId: string | null
     draft: '',
     asking: false,
     returnToSheetOnClose: false,
+    sheetOpen: false,
   };
   notify();
 }
 
 export function setAiReturnToSheet(value: boolean): void {
   state = { ...state, returnToSheetOnClose: value };
+  notify();
+}
+
+export function requestOpenAiSheet(): void {
+  state = { ...state, sheetOpen: true };
+  notify();
+}
+
+export function setAiSheetOpen(open: boolean): void {
+  state = { ...state, sheetOpen: open };
   notify();
 }
 
@@ -87,6 +122,30 @@ export async function sendAiChatQuestion(qOverride?: string): Promise<void> {
     asking: true,
   };
   notify();
+
+  // 1. Deterministic local financial query engine (100% consistent with Home/Budget/Family)
+  if (contextSnapshot && contextSnapshot.userId === state.activeUserId) {
+    const localResult = answerFinancialQuestion(q, contextSnapshot, followUpContext);
+    if (localResult) {
+      followUpContext = localResult.nextContext;
+      seq += 1;
+      state = {
+        ...state,
+        messages: [
+          ...state.messages,
+          {
+            id: `a-${seq}`,
+            role: 'assistant',
+            text: localResult.answer,
+            actions: localResult.actions,
+          },
+        ],
+        asking: false,
+      };
+      notify();
+      return;
+    }
+  }
 
   try {
     const { data, error } = await supabase.functions.invoke('ask-ai', {

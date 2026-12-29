@@ -29,14 +29,14 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import {
   BottomSheet,
   Button,
-  CaptureAction,
   Card,
+  CategoryCreatorSheet,
   CategoryIconBadge,
+  CategoryPickerGrid,
   Chip,
   DateTimePickerField,
   ImageViewerModal,
   Input,
-  QuickCaptureSheet,
   Toast,
 } from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
@@ -65,29 +65,50 @@ const KEYPAD_ROWS = [
 ] as const;
 
 export default function AddExpenseScreen() {
-  const { mode: initialModeParam } = useLocalSearchParams<{ mode?: string }>();
+  const { mode: initialModeParam, date: dateParam, repeatFrom } = useLocalSearchParams<{
+    mode?: string;
+    date?: string;
+    repeatFrom?: string;
+  }>();
   const router = useRouter();
   const { theme } = useTheme();
   const { colors, fonts, radii, spacing } = theme;
   const { user, profile } = useAuth();
   const { family, members } = useFamily();
-  const { categories, templates, addExpense, saveQuickTemplate } = useExpenses();
+  const { expenses, categories, templates, addExpense, saveQuickTemplate, createCustomCategory } =
+    useExpenses();
 
-  const [entryMode, setEntryMode] = useState<EntryMode>(
-    initialModeParam === 'split' ? 'split' : initialModeParam === 'private' ? 'private' : 'expense'
+  const repeatSource = useMemo(
+    () => (repeatFrom ? expenses.find((e) => e.id === repeatFrom) ?? null : null),
+    [repeatFrom, expenses]
   );
-  const [showDetails, setShowDetails] = useState(false);
+
+  const [entryMode, setEntryMode] = useState<EntryMode>(() => {
+    if (repeatSource?.is_private) return 'private';
+    if (repeatSource?.split_method && repeatSource.split_method !== 'none') return 'split';
+    return initialModeParam === 'split' ? 'split' : initialModeParam === 'private' ? 'private' : 'expense';
+  });
+  const [showDetails, setShowDetails] = useState(Boolean(repeatSource || dateParam));
   const [catSheetOpen, setCatSheetOpen] = useState(false);
+  const [catCreatorOpen, setCatCreatorOpen] = useState(false);
   const [payerSheetOpen, setPayerSheetOpen] = useState(false);
-  const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [splitModalOpen, setSplitModalOpen] = useState(false);
 
   const [clientId] = useState(() => generateClientUuid());
-  const [amountText, setAmountText] = useState('');
-  const [categoryId, setCategoryId] = useState<string>('');
-  const [occurredAtIso, setOccurredAtIso] = useState(() => new Date().toISOString());
-  const [paymentMethod, setPaymentMethod] = useState<string>('UPI');
-  const [note, setNote] = useState('');
+  const [amountText, setAmountText] = useState(() =>
+    repeatSource ? String(Number(repeatSource.amount)) : ''
+  );
+  const [categoryId, setCategoryId] = useState<string>(() => repeatSource?.category_id ?? '');
+  const [occurredAtIso, setOccurredAtIso] = useState(() => {
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      return `${dateParam}T12:00:00+05:30`;
+    }
+    return new Date().toISOString();
+  });
+  const [paymentMethod, setPaymentMethod] = useState<string>(
+    () => repeatSource?.payment_method || 'UPI'
+  );
+  const [note, setNote] = useState(() => repeatSource?.note ?? '');
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -347,14 +368,18 @@ export default function AddExpenseScreen() {
     else setToast({ message: `Saved template "${label}"`, tone: 'green' });
   };
 
-  const handleImportSelect = (action: CaptureAction) => {
-    setImportSheetOpen(false);
-    if (action === 'text') router.push('/expense/text');
-    else if (action === 'bill') router.push('/expense/bill');
-    else if (action === 'sms') router.push('/expense/sms');
-    else if (action === 'statement') router.push('/expense/statement');
-    else if (action === 'screenshot') router.push('/expense/screenshot');
-  };
+  const recentCategoryIds = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const tx of expenses) {
+      if (tx.category_id && !seen.has(tx.category_id)) {
+        seen.add(tx.category_id);
+        out.push(tx.category_id);
+        if (out.length >= 4) break;
+      }
+    }
+    return out;
+  }, [expenses]);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -370,18 +395,10 @@ export default function AddExpenseScreen() {
         </Pressable>
 
         <Text style={[styles.screenTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-          Add expense
+          {repeatSource ? 'Repeat expense' : 'Add expense'}
         </Text>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setImportSheetOpen(true)}
-          style={[styles.topActionBtn, { minHeight: theme.touchTarget.minSize }]}
-        >
-          <Text style={[styles.topActionText, { color: colors.primary, fontFamily: fonts.bold }]}>
-            Scan
-          </Text>
-        </Pressable>
+        <View style={{ width: 52 }} />
       </View>
 
       {toast ? (
@@ -720,46 +737,32 @@ export default function AddExpenseScreen() {
         onClose={() => setCatSheetOpen(false)}
         title="Choose category"
       >
-        <ScrollView style={{ maxHeight: 360 }}>
-          <View style={styles.catGrid}>
-            {categories.map((cat) => {
-              const selected = cat.id === effectiveCategoryId;
-              return (
-                <Pressable
-                  key={cat.id}
-                  onPress={() => {
-                    setCategoryId(cat.id);
-                    setCatSheetOpen(false);
-                  }}
-                  style={[
-                    styles.catSheetItem,
-                    {
-                      backgroundColor: selected ? colors.softPrimary : colors.surfaceAlt,
-                      borderColor: selected ? colors.primary : colors.border,
-                      borderWidth: theme.borders.thin,
-                      borderRadius: radii.md,
-                    },
-                  ]}
-                >
-                  <CategoryIconBadge categoryName={cat.name} size={28} />
-                  <Text
-                    style={[
-                      styles.catSheetLabel,
-                      {
-                        color: selected ? colors.primary : colors.text,
-                        fontFamily: selected ? fonts.bold : fonts.medium,
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {cat.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+        <ScrollView style={{ maxHeight: 380 }}>
+          <CategoryPickerGrid
+            categories={categories}
+            recentCategoryIds={recentCategoryIds}
+            selectedId={effectiveCategoryId}
+            onSelect={(cat) => {
+              setCategoryId(cat.id);
+              setCatSheetOpen(false);
+            }}
+            onPressCreate={() => {
+              setCatSheetOpen(false);
+              setCatCreatorOpen(true);
+            }}
+          />
         </ScrollView>
       </BottomSheet>
+
+      <CategoryCreatorSheet
+        visible={catCreatorOpen}
+        onClose={() => setCatCreatorOpen(false)}
+        onCreate={async (nameVal, iconVal, colorVal) => {
+          const res = await createCustomCategory(nameVal, iconVal, colorVal);
+          if (!res.error) setToast({ message: `Added "${nameVal}"`, tone: 'green' });
+          return res;
+        }}
+      />
 
       {/* Paid By BottomSheet */}
       <BottomSheet
@@ -987,12 +990,6 @@ export default function AddExpenseScreen() {
           </ScrollView>
         </SafeAreaView>
       </Modal>
-
-      <QuickCaptureSheet
-        visible={importSheetOpen}
-        onClose={() => setImportSheetOpen(false)}
-        onSelectAction={handleImportSelect}
-      />
 
       <ImageViewerModal
         visible={viewerOpen}

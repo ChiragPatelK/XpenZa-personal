@@ -108,13 +108,15 @@ export function computeBudgetDashboard(params: {
     if (scope === 'personal' && tx.user_id !== effectiveMemberId) continue;
 
     const delta = tx.type === 'expense' ? amountNumberToPaise(tx.amount) : -amountNumberToPaise(tx.amount);
-    totalNetSpendPaise += delta;
 
-    // In family view, never expose private categories; group into separate Private total
+    // In family view, never include private entries in family spend total or category jars;
+    // track them separately so Family, Home, Budget, and Analytics stay 100% consistent.
     if (scope === 'family' && tx.is_private) {
       privateTotalPaise += delta;
       continue;
     }
+
+    totalNetSpendPaise += delta;
 
     // If a head is viewing a specific member's personal scope, also hide that member's private category
     if (scope === 'personal' && effectiveMemberId !== currentUserId && tx.is_private) {

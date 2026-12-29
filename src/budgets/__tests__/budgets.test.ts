@@ -127,7 +127,7 @@ describe('Phase 7 budget & dashboard calculations', () => {
     const fuelJar = summary.jars.find((j) => j.categoryId === 'cat-fuel');
     expect(fuelJar?.spentPaise).toBe(40000); // private 600 NOT in Fuel jar
     expect(summary.privateTotalPaise).toBe(60000);
-    expect(summary.totalNetSpendPaise).toBe(100000);
+    expect(summary.totalNetSpendPaise).toBe(40000);
 
     expect(summary.treemap.map((b) => b.label)).toEqual(['Private', 'Fuel']);
     expect(summary.treemap[0].isPrivateGroup).toBe(true);

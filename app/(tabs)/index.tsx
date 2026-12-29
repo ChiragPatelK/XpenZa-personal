@@ -2,11 +2,35 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { BarChart3, Lock, Split, Users, User as UserIcon } from 'lucide-react-native';
+import {
+  BarChart3,
+  Eye,
+  EyeOff,
+  Lock,
+  Plus,
+  Sparkles,
+  Split,
+  Users,
+  User as UserIcon,
+} from 'lucide-react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useBudgets } from '../../src/budgets/BudgetsProvider';
-import { compareMonthsPaise, computeBudgetDashboard, getIstMonthKey, getPreviousMonthKey } from '../../src/budgets/calculations';
-import { Amount, BottomSheet, Button, Card, CategoryIconBadge, EmptyState, Toast } from '../../src/components';
+import {
+  compareMonthsPaise,
+  computeBudgetDashboard,
+  getIstMonthKey,
+  getPreviousMonthKey,
+} from '../../src/budgets/calculations';
+import {
+  Amount,
+  BottomSheet,
+  Button,
+  CalendarStrip,
+  Card,
+  CategoryIconBadge,
+  EmptyState,
+  Toast,
+} from '../../src/components';
 import { useExpenses } from '../../src/expenses/ExpensesProvider';
 import {
   calculateAmountPaidPaise,
@@ -14,6 +38,7 @@ import {
   calculatePersonalBreakdown,
   calculatePersonalSpendingPaise,
   formatIndianCurrency,
+  getDailySpending,
 } from '../../src/expenses/financialEngine';
 import {
   getIstDateKey,
@@ -22,37 +47,20 @@ import {
 } from '../../src/expenses/history';
 import { formatIstDateTime } from '../../src/expenses/money';
 import { useFamily } from '../../src/family/FamilyProvider';
-import { fetchBillReminders, getUpcomingReminders, markBillReminderPaid } from '../../src/money/familyMoney';
+import { requestOpenAiSheet } from '../../src/insights/aiChatStore';
+import {
+  fetchBillReminders,
+  getUpcomingReminders,
+  markBillReminderPaid,
+} from '../../src/money/familyMoney';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import type { BillReminder } from '../../src/types/database';
 
 type DashboardMode = 'family' | 'personal';
 
-function getLast7IstDays(): { key: string; shortLabel: string; fullLabel: string }[] {
-  const days: { key: string; shortLabel: string; fullLabel: string }[] = [];
-  const now = new Date();
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 86400000);
-    const key = getIstDateKey(d);
-    const shortLabel = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      weekday: 'short',
-    })
-      .format(d)
-      .slice(0, 3);
-    const fullLabel = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      day: 'numeric',
-      month: 'short',
-    }).format(d);
-    days.push({ key, shortLabel, fullLabel });
-  }
-  return days;
-}
-
 export default function HomeScreen() {
   const router = useRouter();
-  const { theme } = useTheme();
+  const { theme, hideAmounts, toggleHideAmounts } = useTheme();
   const { colors, fonts, spacing, radii } = theme;
   const { user, profile } = useAuth();
   const { family, members, myRole } = useFamily();
@@ -69,9 +77,11 @@ export default function HomeScreen() {
   } = useExpenses();
   const { currentMonthBudgets, budgetAlertCount } = useBudgets();
 
+  const todayKey = getIstDateKey(new Date());
   const [mode, setMode] = useState<DashboardMode>('family');
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
-  const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
+  const [insightDismissed, setInsightDismissed] = useState(false);
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
   );
@@ -105,6 +115,11 @@ export default function HomeScreen() {
     [members]
   );
 
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
   const {
     familyMonthPaise,
     familyPrevMonthPaise,
@@ -113,14 +128,20 @@ export default function HomeScreen() {
     personalPrevMonthPaise,
     budgetSummary,
     flaggedOwn,
+    activeDates,
+    selectedDaySummary,
     dayGroups,
-    sevenDayBars,
   } = useMemo(() => {
     const famCurr = calculateFamilySpendingPaise(expenses, monthPrefix);
     const famPrev = calculateFamilySpendingPaise(expenses, prevMonthPrefix);
     const pBreakdown = calculatePersonalBreakdown(expenses, sharesByTxId, currentUserId, monthPrefix);
     const pPaid = calculateAmountPaidPaise(expenses, currentUserId, monthPrefix);
-    const pPrev = calculatePersonalSpendingPaise(expenses, sharesByTxId, currentUserId, prevMonthPrefix);
+    const pPrev = calculatePersonalSpendingPaise(
+      expenses,
+      sharesByTxId,
+      currentUserId,
+      prevMonthPrefix
+    );
 
     const bSummary = computeBudgetDashboard({
       transactions: expenses,
@@ -135,30 +156,37 @@ export default function HomeScreen() {
       (e) => e.status === 'flagged' && user && e.user_id === user.id
     );
 
-    const last7 = getLast7IstDays();
-    const bars = last7.map((d) => {
-      const dayTxs = expenses.filter((e) => getIstDateKey(e.occurred_at) === d.key);
-      const paise =
-        mode === 'family'
-          ? calculateFamilySpendingPaise(dayTxs)
-          : calculatePersonalSpendingPaise(dayTxs, sharesByTxId, currentUserId);
-      return { ...d, paise };
-    });
+    const activeDateSet = new Set<string>();
+    for (const tx of expenses) {
+      if (tx.deleted_at || tx.is_demo || tx.status === 'flagged' || tx.type !== 'expense') continue;
+      if (mode === 'family' && tx.is_private) continue;
+      activeDateSet.add(getIstDateKey(tx.occurred_at));
+    }
+
+    const daySum = getDailySpending(
+      expenses,
+      sharesByTxId,
+      selectedDateKey,
+      mode,
+      currentUserId
+    );
 
     const recentSource =
-      mode === 'family'
-        ? expenses.slice(0, 8)
-        : expenses
-            .filter((e) => {
-              const payer = e.paid_by ?? e.user_id;
-              const shares = sharesByTxId.get(e.id) ?? [];
-              return (
-                e.user_id === currentUserId ||
-                payer === currentUserId ||
-                shares.some((s) => s.userId === currentUserId)
-              );
-            })
-            .slice(0, 8);
+      selectedDateKey !== todayKey
+        ? daySum.transactions
+        : (mode === 'family'
+            ? expenses.filter((e) => e.type !== 'income' && e.type !== 'transfer' && !e.is_private)
+            : expenses.filter((e) => {
+                if (e.type === 'income' || e.type === 'transfer') return false;
+                const payer = e.paid_by ?? e.user_id;
+                const shares = sharesByTxId.get(e.id) ?? [];
+                return (
+                  e.user_id === currentUserId ||
+                  payer === currentUserId ||
+                  shares.some((s) => s.userId === currentUserId)
+                );
+              })
+          ).slice(0, 8);
 
     return {
       familyMonthPaise: famCurr,
@@ -168,8 +196,9 @@ export default function HomeScreen() {
       personalPrevMonthPaise: pPrev,
       budgetSummary: bSummary,
       flaggedOwn: flagged,
+      activeDates: activeDateSet,
+      selectedDaySummary: daySum,
       dayGroups: groupByIstDay(recentSource),
-      sevenDayBars: bars,
     };
   }, [
     expenses,
@@ -182,20 +211,9 @@ export default function HomeScreen() {
     isHead,
     user,
     mode,
+    selectedDateKey,
+    todayKey,
   ]);
-
-  const maxBarPaise = useMemo(
-    () => Math.max(1, ...sevenDayBars.map((b) => b.paise)),
-    [sevenDayBars]
-  );
-
-  const activeBar = useMemo(() => {
-    if (!sevenDayBars.length) return null;
-    if (selectedBarKey) {
-      return sevenDayBars.find((b) => b.key === selectedBarKey) ?? sevenDayBars[sevenDayBars.length - 1];
-    }
-    return sevenDayBars[sevenDayBars.length - 1];
-  }, [sevenDayBars, selectedBarKey]);
 
   const heroComparisonText = useMemo(() => {
     const curr = mode === 'family' ? familyMonthPaise : personalBreakdown.totalPaise;
@@ -204,9 +222,27 @@ export default function HomeScreen() {
     if (cmp.percentChange === null) return 'First tracked month';
     if (cmp.percentChange === 0) return 'Same as last month';
     return `${Math.abs(cmp.percentChange)}% ${cmp.percentChange < 0 ? 'less' : 'more'} than last month`;
-  }, [mode, familyMonthPaise, familyPrevMonthPaise, personalBreakdown.totalPaise, personalPrevMonthPaise]);
+  }, [
+    mode,
+    familyMonthPaise,
+    familyPrevMonthPaise,
+    personalBreakdown.totalPaise,
+    personalPrevMonthPaise,
+  ]);
+
+  const selectedDayLabel = useMemo(() => {
+    if (selectedDateKey === todayKey) return 'Today';
+    const [y, m, d] = selectedDateKey.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, d)));
+  }, [selectedDateKey, todayKey]);
 
   const avatarInitial = (profile?.name || user?.email || 'X').trim().charAt(0).toUpperCase();
+  const maskText = (val: string) => (hideAmounts ? '₹••••••' : val);
 
   const handleApprove = async (id: string) => {
     const res = await approveFlagged(id);
@@ -227,10 +263,10 @@ export default function HomeScreen() {
         }
         contentContainerStyle={[
           styles.scroll,
-          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 110 },
+          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 112 },
         ]}
       >
-        {/* Top Brand + Avatar Header */}
+        {/* Top Brand + Hide Amounts + Avatar Header */}
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.brand, { color: colors.text, fontFamily: fonts.bold }]}>
@@ -240,24 +276,45 @@ export default function HomeScreen() {
               {family ? family.name : 'No family yet'}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Profile and settings"
-            testID="home-settings-button"
-            onPress={() => router.push('/settings')}
-            style={[
-              styles.avatarBtn,
-              {
-                backgroundColor: colors.softPrimary,
-                borderColor: colors.border,
-                borderWidth: theme.borders.thin,
-              },
-            ]}
-          >
-            <Text style={[styles.avatarText, { color: colors.primary, fontFamily: fonts.bold }]}>
-              {avatarInitial}
-            </Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={hideAmounts ? 'Show amounts' : 'Hide amounts'}
+              onPress={toggleHideAmounts}
+              style={[
+                styles.iconBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  borderWidth: theme.borders.thin,
+                },
+              ]}
+            >
+              {hideAmounts ? (
+                <EyeOff size={18} color={colors.text} />
+              ) : (
+                <Eye size={18} color={colors.text} />
+              )}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Profile and settings"
+              testID="home-settings-button"
+              onPress={() => router.push('/settings')}
+              style={[
+                styles.avatarBtn,
+                {
+                  backgroundColor: colors.softPrimary,
+                  borderColor: colors.border,
+                  borderWidth: theme.borders.thin,
+                },
+              ]}
+            >
+              <Text style={[styles.avatarText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                {avatarInitial}
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* Family | Personal Segmented Control */}
@@ -326,7 +383,7 @@ export default function HomeScreen() {
           />
         ) : null}
 
-        {/* Hero Wallet Card */}
+        {/* Apple Wallet-Inspired Hero Card */}
         <View
           style={[
             styles.heroCard,
@@ -341,14 +398,11 @@ export default function HomeScreen() {
               {mode === 'family' ? 'Family spending' : 'Your spending'} · {monthLabel}
             </Text>
             {mode === 'family' && budgetSummary.hasBudgets ? (
-              <Pressable
-                onPress={() => router.push('/(tabs)/budget')}
-                style={styles.heroPill}
-              >
+              <Pressable onPress={() => router.push('/(tabs)/budget')} style={styles.heroPill}>
                 <Text style={[styles.heroPillText, { fontFamily: fonts.semibold }]}>
                   {budgetSummary.overspendPaise > 0
-                    ? `Over ${formatIndianCurrency(budgetSummary.overspendPaise)}`
-                    : `Safe ${formatIndianCurrency(budgetSummary.safeToSpendPaise)}`}
+                    ? `Over ${maskText(formatIndianCurrency(budgetSummary.overspendPaise))}`
+                    : `Safe ${maskText(formatIndianCurrency(budgetSummary.safeToSpendPaise))}`}
                 </Text>
               </Pressable>
             ) : null}
@@ -359,8 +413,10 @@ export default function HomeScreen() {
             numberOfLines={1}
             style={[styles.heroAmount, { fontFamily: fonts.bold }]}
           >
-            {formatIndianCurrency(
-              mode === 'family' ? familyMonthPaise : personalBreakdown.totalPaise
+            {maskText(
+              formatIndianCurrency(
+                mode === 'family' ? familyMonthPaise : personalBreakdown.totalPaise
+              )
             )}
           </Text>
 
@@ -370,34 +426,30 @@ export default function HomeScreen() {
 
           <View style={styles.heroDivider} />
 
-          {mode === 'family' ? (
-            <View style={styles.rowBetween}>
-              <Text style={[styles.heroFooterLabel, { fontFamily: fonts.medium }]}>
-                Paid by you: {formatIndianCurrency(personalPaidTotalPaise)}
-              </Text>
-              {budgetAlertCount > 0 ? (
-                <Pressable onPress={() => router.push('/(tabs)/budget')}>
+          <View style={styles.rowBetween}>
+            <Text style={[styles.heroFooterLabel, { fontFamily: fonts.medium }]}>
+              {mode === 'family' ? 'Paid by you' : 'Paid for family'}:{' '}
+              {maskText(formatIndianCurrency(personalPaidTotalPaise))}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {mode === 'personal' ? (
+                <Pressable testID="home-see-breakdown" onPress={() => setBreakdownOpen(true)}>
                   <Text style={[styles.heroFooterLink, { fontFamily: fonts.bold }]}>
-                    {budgetAlertCount} budget alert{budgetAlertCount > 1 ? 's' : ''}
+                    Breakdown
                   </Text>
                 </Pressable>
               ) : null}
-            </View>
-          ) : (
-            <View style={styles.rowBetween}>
-              <Text style={[styles.heroFooterLabel, { fontFamily: fonts.medium }]}>
-                Paid for family: {formatIndianCurrency(personalPaidTotalPaise)}
-              </Text>
               <Pressable
-                testID="home-see-breakdown"
-                onPress={() => setBreakdownOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Ask AI"
+                onPress={requestOpenAiSheet}
+                style={styles.askAiHeroPill}
               >
-                <Text style={[styles.heroFooterLink, { fontFamily: fonts.bold }]}>
-                  See breakdown
-                </Text>
+                <Sparkles size={13} color="#FFFFFF" />
+                <Text style={[styles.heroPillText, { fontFamily: fonts.bold }]}>Ask AI</Text>
               </Pressable>
             </View>
-          )}
+          </View>
         </View>
 
         {/* Quick Actions: Split expense + Spend analysis */}
@@ -449,74 +501,69 @@ export default function HomeScreen() {
                 Spend analysis
               </Text>
               <Text style={[styles.quickSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                Charts & trends
+                Heatmap & trends
               </Text>
             </View>
           </Pressable>
         </View>
 
-        {/* Interactive 7-day Spending Bar Chart */}
-        <Card tone="surface">
-          <View style={styles.rowBetween}>
-            <View>
-              <Text style={[styles.cardEyebrow, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                Last 7 days
-              </Text>
-              <Text style={[styles.cardTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                {activeBar ? `${activeBar.fullLabel} · ${formatIndianCurrency(activeBar.paise)}` : '₹0'}
-              </Text>
+        {/* Contextual Insight (max 1 prioritized banner) */}
+        {!insightDismissed && budgetAlertCount > 0 ? (
+          <Card tone="surface">
+            <View style={styles.rowBetween}>
+              <Pressable
+                onPress={() => router.push('/(tabs)/budget')}
+                style={{ flex: 1, gap: 2 }}
+              >
+                <Text style={[styles.tag, { color: colors.primary, fontFamily: fonts.bold }]}>
+                  BUDGET ATTENTION
+                </Text>
+                <Text style={[styles.itemSub, { color: colors.text, fontFamily: fonts.medium }]}>
+                  {budgetAlertCount} category budget alert{budgetAlertCount > 1 ? 's' : ''} this month. Tap to review.
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => setInsightDismissed(true)}>
+                <Text style={[styles.actionLinkText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                  Dismiss
+                </Text>
+              </Pressable>
             </View>
-            <Pressable onPress={() => router.push('/analytics')}>
-              <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
-                Details
-              </Text>
-            </Pressable>
-          </View>
+          </Card>
+        ) : null}
 
-          <View style={styles.barsContainer}>
-            {sevenDayBars.map((bar) => {
-              const isSelected = activeBar?.key === bar.key;
-              const pct = Math.max(8, Math.round((bar.paise / maxBarPaise) * 100));
-              const fillColor =
-                mode === 'family'
-                  ? isSelected
-                    ? colors.walletCard
-                    : colors.primary
-                  : isSelected
-                    ? colors.personalCard
-                    : colors.primary;
-              return (
-                <Pressable
-                  key={bar.key}
-                  onPress={() => setSelectedBarKey(bar.key)}
-                  style={styles.barCol}
-                >
-                  <View style={styles.barTrack}>
-                    <View
-                      style={[
-                        styles.barFill,
-                        {
-                          height: `${bar.paise === 0 ? 6 : pct}%`,
-                          backgroundColor: bar.paise === 0 ? colors.border : fillColor,
-                          opacity: isSelected || bar.paise === 0 ? 1 : 0.45,
-                        },
-                      ]}
-                    />
-                  </View>
-                  <Text
-                    style={[
-                      styles.barLabel,
-                      {
-                        color: isSelected ? colors.text : colors.textMuted,
-                        fontFamily: isSelected ? fonts.bold : fonts.medium,
-                      },
-                    ]}
-                  >
-                    {bar.shortLabel}
-                  </Text>
-                </Pressable>
-              );
-            })}
+        {/* Daily Expense Calendar Strip + Selected Day Summary */}
+        <Card tone="surface">
+          <View style={{ gap: spacing.md }}>
+            <CalendarStrip
+              selectedDateKey={selectedDateKey}
+              onSelectDate={setSelectedDateKey}
+              activeDates={activeDates}
+            />
+            <View style={[styles.daySummaryBar, { borderTopColor: colors.border }]}>
+              <View>
+                <Text style={[styles.cardEyebrow, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                  {selectedDayLabel} · {selectedDaySummary.count} expense
+                  {selectedDaySummary.count === 1 ? '' : 's'}
+                </Text>
+                <Text style={[styles.cardTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                  {maskText(formatIndianCurrency(selectedDaySummary.totalPaise))}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() =>
+                  router.push({ pathname: '/expense/add', params: { date: selectedDateKey } })
+                }
+                style={[
+                  styles.addDayBtn,
+                  { backgroundColor: colors.softPrimary, borderRadius: radii.md },
+                ]}
+              >
+                <Plus size={14} color={colors.primary} />
+                <Text style={[styles.addDayText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                  Add
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </Card>
 
@@ -552,7 +599,7 @@ export default function HomeScreen() {
               {upcomingBills.map((b) => (
                 <View key={b.id} style={styles.monthRow}>
                   <Text style={[styles.monthLabel, { color: colors.text, fontFamily: fonts.medium, flex: 1 }]}>
-                    {b.name} · ₹{Number(b.amount).toFixed(0)} (Due {b.next_due})
+                    {b.name} · {maskText(`₹${Number(b.amount).toFixed(0)}`)} (Due {b.next_due})
                   </Text>
                   <Button
                     label="Paid"
@@ -576,7 +623,7 @@ export default function HomeScreen() {
         {flaggedOwn.length > 0 ? (
           <View style={{ gap: spacing.sm }}>
             <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Needs check ({flaggedOwn.length})
+              Needs review ({flaggedOwn.length})
             </Text>
             {flaggedOwn.map((item) => (
               <Card key={item.id} tone="pink">
@@ -612,11 +659,11 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* Recent Activity */}
+        {/* Recent Activity (or Selected Day Transactions) */}
         <View style={{ gap: spacing.sm }}>
           <View style={styles.rowBetween}>
             <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Recent activity
+              {selectedDateKey === todayKey ? 'Recent activity' : `Expenses on ${selectedDayLabel}`}
             </Text>
             <Pressable onPress={() => router.push('/(tabs)/activity')}>
               <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
@@ -627,10 +674,12 @@ export default function HomeScreen() {
 
           {dayGroups.length === 0 ? (
             <EmptyState
-              title="No expenses yet"
-              description="Tap + below to add your first family expense or split a bill."
+              title={selectedDateKey === todayKey ? 'No expenses yet' : 'No expenses on this day'}
+              description="Tap + below to add an expense or split a bill."
               actionLabel="Add expense"
-              onAction={() => router.push('/expense/add')}
+              onAction={() =>
+                router.push({ pathname: '/expense/add', params: { date: selectedDateKey } })
+              }
             />
           ) : (
             dayGroups.map((group) => (
@@ -648,6 +697,7 @@ export default function HomeScreen() {
                     const payerName =
                       payerId === user?.id ? 'You' : memberNameMap.get(payerId) ?? item.owner_name;
                     const isSplit = item.split_method && item.split_method !== 'none';
+                    const catObj = item.category_id ? categoryMap.get(item.category_id) : undefined;
                     const subParts = [
                       masked ? 'Private' : `Paid by ${payerName}`,
                       isSplit ? 'Split' : null,
@@ -675,7 +725,11 @@ export default function HomeScreen() {
                               <Lock size={16} color={colors.textMuted} strokeWidth={2} />
                             </View>
                           ) : (
-                            <CategoryIconBadge categoryName={item.category_name} />
+                            <CategoryIconBadge
+                              categoryName={item.category_name}
+                              iconName={catObj?.icon}
+                              customColor={catObj?.color}
+                            />
                           )}
                           <View style={{ flex: 1 }}>
                             <Text
@@ -695,10 +749,8 @@ export default function HomeScreen() {
                         <Amount
                           value={Number(item.amount)}
                           size="md"
-                          polarity={
-                            item.type === 'refund' || item.type === 'income' ? 'income' : 'expense'
-                          }
-                          showSign={item.type === 'refund' || item.type === 'income'}
+                          polarity={item.type === 'refund' ? 'income' : 'expense'}
+                          showSign={item.type === 'refund'}
                         />
                       </Pressable>
                     );
@@ -722,7 +774,7 @@ export default function HomeScreen() {
               Paid directly (non-split)
             </Text>
             <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
-              {formatIndianCurrency(personalBreakdown.individualPaise)}
+              {maskText(formatIndianCurrency(personalBreakdown.individualPaise))}
             </Text>
           </View>
           <View style={styles.breakdownRow}>
@@ -730,7 +782,7 @@ export default function HomeScreen() {
               Your share of split bills
             </Text>
             <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
-              {formatIndianCurrency(personalBreakdown.splitSharesPaise)}
+              {maskText(formatIndianCurrency(personalBreakdown.splitSharesPaise))}
             </Text>
           </View>
           <View style={styles.breakdownRow}>
@@ -738,7 +790,7 @@ export default function HomeScreen() {
               Private expenses
             </Text>
             <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
-              {formatIndianCurrency(personalBreakdown.privatePaise)}
+              {maskText(formatIndianCurrency(personalBreakdown.privatePaise))}
             </Text>
           </View>
           {personalBreakdown.refundReductionPaise > 0 ? (
@@ -747,7 +799,7 @@ export default function HomeScreen() {
                 Refunds subtracted
               </Text>
               <Text style={[styles.breakdownVal, { color: colors.green, fontFamily: fonts.bold }]}>
-                −{formatIndianCurrency(personalBreakdown.refundReductionPaise)}
+                −{maskText(formatIndianCurrency(personalBreakdown.refundReductionPaise))}
               </Text>
             </View>
           ) : null}
@@ -757,7 +809,7 @@ export default function HomeScreen() {
               Net personal spending
             </Text>
             <Text style={[styles.breakdownVal, { color: colors.primary, fontFamily: fonts.bold }]}>
-              {formatIndianCurrency(personalBreakdown.totalPaise)}
+              {maskText(formatIndianCurrency(personalBreakdown.totalPaise))}
             </Text>
           </View>
           <View style={styles.breakdownRow}>
@@ -765,7 +817,7 @@ export default function HomeScreen() {
               Total paid for family
             </Text>
             <Text style={[styles.breakdownVal, { color: colors.text, fontFamily: fonts.bold }]}>
-              {formatIndianCurrency(personalPaidTotalPaise)}
+              {maskText(formatIndianCurrency(personalPaidTotalPaise))}
             </Text>
           </View>
         </View>
@@ -780,6 +832,13 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   brand: { fontSize: 28, lineHeight: 32, letterSpacing: -0.6 },
   subtitle: { fontSize: 13 },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   avatarBtn: {
     width: 40,
     height: 40,
@@ -809,6 +868,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 999,
   },
+  askAiHeroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
   heroPillText: { color: '#FFFFFF', fontSize: 12 },
   heroAmount: { color: '#FFFFFF', fontSize: 36, lineHeight: 42, letterSpacing: -0.8 },
   heroSub: { color: 'rgba(255,255,255,0.82)', fontSize: 13 },
@@ -832,25 +900,23 @@ const styles = StyleSheet.create({
   },
   quickTitle: { fontSize: 14 },
   quickSub: { fontSize: 12 },
-  cardEyebrow: { fontSize: 12 },
-  cardTitle: { fontSize: 16, marginTop: 2 },
-  barsContainer: {
+  daySummaryBar: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    height: 92,
-    marginTop: 14,
-    gap: 8,
-  },
-  barCol: { flex: 1, alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' },
-  barTrack: {
-    width: '100%',
-    flex: 1,
-    justifyContent: 'flex-end',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  barFill: { width: '68%', borderRadius: 6, minHeight: 4 },
-  barLabel: { fontSize: 11 },
+  addDayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  addDayText: { fontSize: 13 },
+  cardEyebrow: { fontSize: 12 },
+  cardTitle: { fontSize: 18, marginTop: 2 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   monthRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   monthLabel: { fontSize: 14 },
@@ -862,7 +928,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 10,
-    paddingHorizontal: 6,
+    paddingHorizontal: 12,
     gap: 10,
   },
   txLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },

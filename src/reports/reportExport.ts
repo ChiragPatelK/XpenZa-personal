@@ -19,11 +19,16 @@ export interface ReportPeriod {
 
 export function filterReportTransactions(
   expenses: ExpenseListItem[],
-  period: string | ReportPeriod
+  period: string | ReportPeriod,
+  scope: 'family' | 'personal' = 'family',
+  currentUserId?: string | null
 ): ExpenseListItem[] {
   const p: ReportPeriod = typeof period === 'string' ? { label: period, monthKey: period } : period;
   return expenses.filter((e) => {
     if (e.deleted_at || e.is_demo || e.status === 'flagged') return false;
+    if (e.type !== 'expense' && e.type !== 'refund') return false;
+    if (scope === 'family' && e.is_private) return false;
+    if (scope === 'personal' && e.is_private && e.user_id !== currentUserId) return false;
     if (p.startDateKey && p.endDateKey) {
       return isInIstDateRange(e.occurred_at, p.startDateKey, p.endDateKey);
     }

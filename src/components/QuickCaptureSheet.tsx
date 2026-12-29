@@ -1,150 +1,182 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   Banknote,
   Camera,
-  ChevronRight,
   FileSpreadsheet,
   Image as ImageIcon,
+  Lock,
+  MessageSquare,
   MessageSquareText,
+  Split,
+  Zap,
 } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
+import type { QuickTemplate } from '../types/database';
 import { BottomSheet } from './BottomSheet';
 
-export type CaptureAction = 'cash' | 'text' | 'bill' | 'screenshot' | 'sms' | 'statement';
+export type CaptureAction =
+  | 'cash'
+  | 'split'
+  | 'private'
+  | 'bill'
+  | 'screenshot'
+  | 'text'
+  | 'statement'
+  | 'sms';
 
 export interface QuickCaptureSheetProps {
   visible: boolean;
   onClose: () => void;
   onSelectAction: (action: CaptureAction, label: string) => void;
+  templates?: QuickTemplate[];
+  onSelectTemplate?: (template: QuickTemplate) => void;
 }
 
-const ACTIONS: {
+interface QuickActionDef {
   key: CaptureAction;
   label: string;
-  subtitle: string;
   icon: (color: string) => React.ReactNode;
-}[] = [
-  {
-    key: 'cash',
-    label: 'Add expense',
-    subtitle: 'Manual or split expense',
-    icon: (c) => <Banknote size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'bill',
-    label: 'Scan receipt',
-    subtitle: 'Camera or gallery bill split',
-    icon: (c) => <Camera size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'screenshot',
-    label: 'Import screenshot',
-    subtitle: 'Share from any UPI app',
-    icon: (c) => <ImageIcon size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'text',
-    label: 'Paste transaction text',
-    subtitle: 'English, Hindi, or Hinglish',
-    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'statement',
-    label: 'Import statement',
-    subtitle: 'PDF or CSV bank statement',
-    icon: (c) => <FileSpreadsheet size={20} color={c} strokeWidth={2} />,
-  },
-  {
-    key: 'sms',
-    label: 'Sync bank SMS',
-    subtitle: 'Read recent bank & UPI alerts',
-    icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} />,
-  },
+}
+
+const ROW_1: QuickActionDef[] = [
+  { key: 'cash', label: 'Expense', icon: (c) => <Banknote size={20} color={c} strokeWidth={2} /> },
+  { key: 'split', label: 'Split', icon: (c) => <Split size={20} color={c} strokeWidth={2} /> },
+  { key: 'private', label: 'Private', icon: (c) => <Lock size={20} color={c} strokeWidth={2} /> },
+];
+
+const ROW_2: QuickActionDef[] = [
+  { key: 'bill', label: 'Scan bill', icon: (c) => <Camera size={20} color={c} strokeWidth={2} /> },
+  { key: 'screenshot', label: 'Screenshot', icon: (c) => <ImageIcon size={20} color={c} strokeWidth={2} /> },
+  { key: 'text', label: 'Text entry', icon: (c) => <MessageSquareText size={20} color={c} strokeWidth={2} /> },
+];
+
+const ROW_3: QuickActionDef[] = [
+  { key: 'statement', label: 'Statement', icon: (c) => <FileSpreadsheet size={20} color={c} strokeWidth={2} /> },
+  { key: 'sms', label: 'Bank SMS', icon: (c) => <MessageSquare size={20} color={c} strokeWidth={2} /> },
 ];
 
 export function QuickCaptureSheet({
   visible,
   onClose,
   onSelectAction,
+  templates,
+  onSelectTemplate,
 }: QuickCaptureSheetProps) {
   const { theme } = useTheme();
-  const { colors, fonts, radii, touchTarget } = theme;
+  const { colors, fonts, radii, spacing } = theme;
 
-  return (
-    <BottomSheet visible={visible} title="Add entry" onClose={onClose} testID="quick-capture-sheet">
+  const renderTile = (item: QuickActionDef, accent = false) => (
+    <Pressable
+      key={item.key}
+      testID={`quick-add-${item.key}`}
+      accessibilityRole="button"
+      accessibilityLabel={item.label}
+      onPress={() => onSelectAction(item.key, item.label)}
+      style={({ pressed }) => [
+        styles.tile,
+        {
+          backgroundColor: accent ? colors.softPrimary : colors.background,
+          borderColor: accent ? colors.primary : colors.border,
+          borderRadius: radii.lg,
+          opacity: pressed ? 0.78 : 1,
+        },
+      ]}
+    >
       <View
         style={[
-          styles.group,
+          styles.iconCircle,
+          { backgroundColor: accent ? colors.primary : colors.surfaceAlt },
+        ]}
+      >
+        {item.icon(accent ? '#FFFFFF' : colors.primary)}
+      </View>
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.tileLabel,
           {
-            backgroundColor: colors.background,
-            borderColor: colors.border,
-            borderRadius: radii.lg,
+            color: colors.text,
+            fontFamily: fonts.semibold,
           },
         ]}
       >
-        {ACTIONS.map((item, idx) => (
-          <Pressable
-            key={item.key}
-            accessibilityRole="button"
-            accessibilityLabel={item.label}
-            onPress={() => onSelectAction(item.key, item.label)}
-            style={({ pressed }) => [
-              styles.row,
-              {
-                minHeight: touchTarget.minSize,
-                borderTopWidth: idx > 0 ? 1 : 0,
-                borderTopColor: colors.border,
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <View style={[styles.iconBadge, { backgroundColor: colors.walletCardAlt }]}>
-              {item.icon(colors.primary)}
-            </View>
-            <View style={styles.textCol}>
-              <Text style={[styles.label, { color: colors.text, fontFamily: fonts.bold }]}>
-                {item.label}
+        {item.label}
+      </Text>
+    </Pressable>
+  );
+
+  return (
+    <BottomSheet visible={visible} title="Add expense" onClose={onClose} testID="quick-capture-sheet">
+      <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+        <View style={{ gap: spacing.sm, paddingBottom: spacing.xs }}>
+          <View style={styles.row3}>{ROW_1.map((item) => renderTile(item, true))}</View>
+          <View style={styles.row3}>{ROW_2.map((item) => renderTile(item, false))}</View>
+          <View style={styles.row2}>{ROW_3.map((item) => renderTile(item, false))}</View>
+
+          {templates && templates.length > 0 && onSelectTemplate ? (
+            <View style={{ gap: 6, marginTop: 4 }}>
+              <Text style={[styles.sectionEyebrow, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                FREQUENTLY USED
               </Text>
-              <Text style={[styles.subtitle, { color: colors.textMuted, fontFamily: fonts.regular }]}>
-                {item.subtitle}
-              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {templates.slice(0, 4).map((t) => (
+                  <Pressable
+                    key={t.id}
+                    onPress={() => onSelectTemplate(t)}
+                    style={[
+                      styles.tplPill,
+                      {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: colors.border,
+                        borderRadius: 999,
+                      },
+                    ]}
+                  >
+                    <Zap size={13} color={colors.primary} />
+                    <Text style={[styles.tplText, { color: colors.text, fontFamily: fonts.semibold }]}>
+                      {t.label} · ₹{Number(t.amount).toFixed(0)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
             </View>
-            <ChevronRight size={18} color={colors.textMuted} strokeWidth={2} />
-          </Pressable>
-        ))}
-      </View>
+          ) : null}
+        </View>
+      </ScrollView>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  group: {
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
+  row3: { flexDirection: 'row', gap: 10 },
+  row2: { flexDirection: 'row', gap: 10 },
+  tile: {
+    flex: 1,
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 12,
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    gap: 8,
+    minHeight: 82,
   },
-  iconBadge: {
+  iconCircle: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  textCol: {
-    flex: 1,
+  tileLabel: { fontSize: 13 },
+  sectionEyebrow: { fontSize: 11, letterSpacing: 0.6 },
+  tplPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
   },
-  label: {
-    fontSize: 16,
-  },
-  subtitle: {
-    fontSize: 13,
-    marginTop: 1,
-  },
+  tplText: { fontSize: 12 },
 });

@@ -178,11 +178,20 @@ export default function ExpenseDetailsScreen() {
         {!isOwner || !isEditing ? (
           <Card tone="surface">
             <View style={{ gap: spacing.sm }}>
-              {isOwner ? (
-                <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                {!(item.is_private && !isOwner) && item.type === 'expense' ? (
+                  <Button
+                    label="Repeat"
+                    variant="secondary"
+                    onPress={() =>
+                      router.push({ pathname: '/expense/add', params: { repeatFrom: item.id } })
+                    }
+                  />
+                ) : null}
+                {isOwner ? (
                   <Button label="Edit" variant="surface" onPress={() => setIsEditing(true)} />
-                </View>
-              ) : null}
+                ) : null}
+              </View>
               {item.is_private && !isOwner ? (
                 <Text style={[styles.meta, { color: colors.textMuted, fontFamily: fonts.bold }]}>
                   Private expense — only the amount is visible to family members and heads.

@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { ArrowLeft, ChevronRight, Sparkles } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { compareMonthsPaise, getIstMonthKey, getPreviousMonthKey } from '../src/budgets/calculations';
-import { Card, CategoryIconBadge } from '../src/components';
+import { CalendarHeatmap, CalendarStrip, Card, CategoryIconBadge, Treemap } from '../src/components';
 import { useExpenses } from '../src/expenses/ExpensesProvider';
 import {
   calculateFamilySpendingPaise,
@@ -13,25 +13,22 @@ import {
   calculatePersonalBreakdown,
   calculatePersonalSpendingPaise,
   formatIndianCurrency,
+  getCategorySpending,
+  getDailySpending,
+  getMerchantSpending,
+  getNoSpendDays,
+  getPaymentMethodSpending,
+  getRecurringExpenses,
 } from '../src/expenses/financialEngine';
-import { getIstDateKey, isMaskedPrivateEntry } from '../src/expenses/history';
-import { amountNumberToPaise } from '../src/expenses/money';
+import { getIstDateKey } from '../src/expenses/history';
 import { useFamily } from '../src/family/FamilyProvider';
 import { useTheme } from '../src/theme/ThemeProvider';
 
 type ScopeMode = 'family' | 'personal';
-type TimeWindow = '7d' | 'month';
-type BreakdownMode = 'category' | 'second';
+type TimeWindow = 'day' | '7d' | 'month';
+type BreakdownMode = 'category' | 'treemap' | 'heatmap' | 'merchants' | 'payment' | 'second';
 
-const CHART_PALETTE = [
-  '#006B67',
-  '#066AFA',
-  '#5A4E97',
-  '#D97706',
-  '#058065',
-  '#B83111',
-  '#616875',
-];
+const CHART_PALETTE = ['#006B67', '#066AFA', '#5A4E97', '#D97706', '#058065', '#B83111', '#616875'];
 
 function getIstDaysBack(count: number): { key: string; shortLabel: string; fullLabel: string }[] {
   const days: { key: string; shortLabel: string; fullLabel: string }[] = [];
@@ -39,12 +36,12 @@ function getIstDaysBack(count: number): { key: string; shortLabel: string; fullL
   for (let i = count - 1; i >= 0; i--) {
     const d = new Date(now.getTime() - i * 86400000);
     const key = getIstDateKey(d);
-    const shortLabel =
-      count <= 7
-        ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short' })
-            .format(d)
-            .slice(0, 3)
-        : new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric' }).format(d);
+    const shortLabel = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+    })
+      .format(d)
+      .slice(0, 3);
     const fullLabel = new Intl.DateTimeFormat('en-IN', {
       timeZone: 'Asia/Kolkata',
       day: 'numeric',
@@ -55,6 +52,28 @@ function getIstDaysBack(count: number): { key: string; shortLabel: string; fullL
   return days;
 }
 
+function getMonthCalendarBuckets(monthKey: string) {
+  const [y, m] = monthKey.split('-').map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const shortMonth = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(y, m - 1, 15))
+  );
+  const ranges = [
+    [1, 7],
+    [8, 14],
+    [15, 21],
+    [22, 28],
+    ...(daysInMonth > 28 ? [[29, daysInMonth]] : []),
+  ];
+  return ranges.map(([min, max]) => ({
+    key: `${min}-${max}`,
+    shortLabel: `${min}–${max}`,
+    fullLabel: `${min}–${max} ${shortMonth}`,
+    min,
+    max,
+  }));
+}
+
 export default function SpendAnalysisScreen() {
   const router = useRouter();
   const { theme } = useTheme();
@@ -63,8 +82,12 @@ export default function SpendAnalysisScreen() {
   const { members } = useFamily();
   const { expenses, sharesByTxId } = useExpenses();
 
+  const todayKey = getIstDateKey(new Date());
   const [scope, setScope] = useState<ScopeMode>('family');
-  const [windowMode, setWindowMode] = useState<TimeWindow>('7d');
+  const [windowMode, setWindowMode] = useState<TimeWindow>('month');
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(todayKey);
+  const [heatmapMonthKey, setHeatmapMonthKey] = useState<string>(getIstMonthKey());
+  const [heatmapSelectedDay, setHeatmapSelectedDay] = useState<string | null>(todayKey);
   const [breakdownMode, setBreakdownMode] = useState<BreakdownMode>('category');
   const [selectedBarKey, setSelectedBarKey] = useState<string | null>(null);
 
@@ -80,12 +103,15 @@ export default function SpendAnalysisScreen() {
   const sevenDayKeys = useMemo(() => new Set(getIstDaysBack(7).map((d) => d.key)), []);
 
   const windowTxs = useMemo(() => {
+    if (windowMode === 'day') {
+      return expenses.filter((e) => getIstDateKey(e.occurred_at) === selectedDayKey);
+    }
     if (windowMode === 'month') return monthTxs;
     return expenses.filter((e) => sevenDayKeys.has(getIstDateKey(e.occurred_at)));
-  }, [windowMode, monthTxs, expenses, sevenDayKeys]);
+  }, [windowMode, selectedDayKey, monthTxs, expenses, sevenDayKeys]);
 
   const barSeries = useMemo(() => {
-    if (windowMode === '7d') {
+    if (windowMode === '7d' || windowMode === 'day') {
       return getIstDaysBack(7).map((d) => {
         const dayTxs = expenses.filter((e) => getIstDateKey(e.occurred_at) === d.key);
         const paise =
@@ -95,14 +121,7 @@ export default function SpendAnalysisScreen() {
         return { ...d, paise };
       });
     }
-    // 4 buckets for current month: Days 1-7, 8-14, 15-21, 22-31
-    const buckets = [
-      { key: 'w1', shortLabel: 'W1', fullLabel: 'Days 1–7', min: 1, max: 7 },
-      { key: 'w2', shortLabel: 'W2', fullLabel: 'Days 8–14', min: 8, max: 14 },
-      { key: 'w3', shortLabel: 'W3', fullLabel: 'Days 15–21', min: 15, max: 21 },
-      { key: 'w4', shortLabel: 'W4', fullLabel: 'Days 22–31', min: 22, max: 31 },
-    ];
-    return buckets.map((b) => {
+    return getMonthCalendarBuckets(monthKey).map((b) => {
       const bTxs = monthTxs.filter((e) => {
         const day = Number(getIstDateKey(e.occurred_at).slice(8, 10));
         return day >= b.min && day <= b.max;
@@ -113,7 +132,7 @@ export default function SpendAnalysisScreen() {
           : calculatePersonalSpendingPaise(bTxs, sharesByTxId, userId);
       return { key: b.key, shortLabel: b.shortLabel, fullLabel: b.fullLabel, paise };
     });
-  }, [windowMode, scope, expenses, monthTxs, sharesByTxId, userId]);
+  }, [windowMode, scope, expenses, monthKey, monthTxs, sharesByTxId, userId]);
 
   const maxBarPaise = useMemo(() => Math.max(1, ...barSeries.map((b) => b.paise)), [barSeries]);
   const activeBar = useMemo(() => {
@@ -130,36 +149,52 @@ export default function SpendAnalysisScreen() {
       : calculatePersonalSpendingPaise(windowTxs, sharesByTxId, userId);
   }, [scope, windowTxs, sharesByTxId, userId]);
 
-  const categoryBreakdown = useMemo(() => {
-    const map = new Map<string, { label: string; categoryId: string | null; paise: number }>();
-    for (const tx of windowTxs) {
-      if (tx.deleted_at || tx.status === 'flagged' || tx.is_demo) continue;
-      if (tx.type !== 'expense') continue;
-      const masked = isMaskedPrivateEntry(tx, userId);
+  const categoryRows = useMemo(
+    () => getCategorySpending(windowTxs, sharesByTxId, scope, userId),
+    [windowTxs, sharesByTxId, scope, userId]
+  );
 
-      let paise = 0;
-      if (scope === 'family') {
-        paise = amountNumberToPaise(tx.amount);
-      } else {
-        const shares = sharesByTxId.get(tx.id);
-        if (shares && shares.length > 0) {
-          paise = shares.find((s) => s.userId === userId)?.sharePaise ?? 0;
-        } else {
-          const payer = tx.paid_by ?? tx.user_id;
-          paise = payer === userId ? amountNumberToPaise(tx.amount) : 0;
-        }
+  const treemapBlocks = useMemo(
+    () =>
+      categoryRows.map((c) => ({
+        key: c.categoryId ?? c.categoryName,
+        categoryId: c.categoryId,
+        label: c.categoryName,
+        spentPaise: c.paise,
+        sharePercent: c.percent,
+        isPrivateGroup: c.categoryName === 'Private',
+      })),
+    [categoryRows]
+  );
+
+  const dailyHeatmapMap = useMemo(() => {
+    const map = new Map<string, { paise: number; count: number; topCategory?: string }>();
+    const [y, m] = heatmapMonthKey.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dk = `${heatmapMonthKey}-${String(d).padStart(2, '0')}`;
+      const sum = getDailySpending(expenses, sharesByTxId, dk, scope, userId);
+      if (sum.totalPaise > 0 || sum.count > 0) {
+        const cats = getCategorySpending(sum.transactions, sharesByTxId, scope, userId);
+        map.set(dk, {
+          paise: sum.totalPaise,
+          count: sum.count,
+          topCategory: cats[0]?.categoryName,
+        });
       }
-      if (paise <= 0) continue;
-
-      const label = masked ? 'Private' : tx.category_name ?? 'Other';
-      const catId = masked ? null : tx.category_id;
-      const key = masked ? '__private__' : catId ?? label;
-      const prev = map.get(key) ?? { label, categoryId: catId, paise: 0 };
-      prev.paise += paise;
-      map.set(key, prev);
     }
-    return Array.from(map.values()).sort((a, b) => b.paise - a.paise);
-  }, [windowTxs, scope, userId, sharesByTxId]);
+    return map;
+  }, [heatmapMonthKey, expenses, sharesByTxId, scope, userId]);
+
+  const merchantRows = useMemo(
+    () => getMerchantSpending(windowTxs, scope, userId),
+    [windowTxs, scope, userId]
+  );
+
+  const paymentRows = useMemo(
+    () => getPaymentMethodSpending(windowTxs, scope, userId),
+    [windowTxs, scope, userId]
+  );
 
   const secondBreakdown = useMemo(() => {
     if (scope === 'family') {
@@ -186,29 +221,12 @@ export default function SpendAnalysisScreen() {
     ].filter((r) => r.paise > 0);
   }, [scope, windowTxs, sharesByTxId, members, userId]);
 
-  const activeRows =
-    breakdownMode === 'category'
-      ? categoryBreakdown.map((c, idx) => ({
-          id: c.categoryId ?? c.label,
-          label: c.label,
-          paise: c.paise,
-          color: CHART_PALETTE[idx % CHART_PALETTE.length],
-          categoryId: c.categoryId,
-          memberId: null as string | null,
-        }))
-      : secondBreakdown.map((s, idx) => ({
-          id: s.id,
-          label: s.label,
-          paise: s.paise,
-          color: CHART_PALETTE[idx % CHART_PALETTE.length],
-          categoryId: null as string | null,
-          memberId: s.memberId,
-        }));
-
-  const breakdownSum = Math.max(
-    1,
-    activeRows.reduce((sum, r) => sum + r.paise, 0)
+  const noSpendStats = useMemo(
+    () => getNoSpendDays(expenses, monthKey, scope, userId, todayKey),
+    [expenses, monthKey, scope, userId, todayKey]
   );
+
+  const recurringCandidates = useMemo(() => getRecurringExpenses(expenses), [expenses]);
 
   const insightText = useMemo(() => {
     const currMonthPaise =
@@ -220,16 +238,20 @@ export default function SpendAnalysisScreen() {
         ? calculateFamilySpendingPaise(expenses, prevMonthKey)
         : calculatePersonalSpendingPaise(expenses, sharesByTxId, userId, prevMonthKey);
     const cmp = compareMonthsPaise(currMonthPaise, prevMonthPaise);
-    const topCat = categoryBreakdown[0];
+    const topCat = categoryRows[0];
     if (!topCat) return 'Add expenses to unlock spending insights.';
+    const avgDaily =
+      noSpendStats.elapsedDays > 0
+        ? Math.round(currMonthPaise / noSpendStats.elapsedDays)
+        : 0;
     const pctText =
       cmp.percentChange === null
         ? ''
         : cmp.percentChange === 0
           ? ' Month-over-month spend is flat.'
-          : ` Overall monthly spend is ${Math.abs(cmp.percentChange)}% ${cmp.percentChange < 0 ? 'lower' : 'higher'} than last month.`;
-    return `Top category is ${topCat.label} at ${formatIndianCurrency(topCat.paise)}.${pctText}`;
-  }, [scope, expenses, sharesByTxId, userId, monthKey, prevMonthKey, categoryBreakdown]);
+          : ` Monthly spend is ${Math.abs(cmp.percentChange)}% ${cmp.percentChange < 0 ? 'lower' : 'higher'} than last month.`;
+    return `Top category: ${topCat.categoryName} (${formatIndianCurrency(topCat.paise)}). Avg daily: ${formatIndianCurrency(avgDaily)} · ${noSpendStats.noSpendDays} no-spend days this month.${pctText}`;
+  }, [scope, expenses, sharesByTxId, userId, monthKey, prevMonthKey, categoryRows, noSpendStats]);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
@@ -294,7 +316,11 @@ export default function SpendAnalysisScreen() {
             <View style={styles.rowBetween}>
               <View>
                 <Text style={[styles.eyebrow, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                  {windowMode === '7d' ? 'Last 7 days total' : 'This month total'}
+                  {windowMode === 'day'
+                    ? `Day: ${selectedDayKey}`
+                    : windowMode === '7d'
+                      ? 'Last 7 days total'
+                      : 'This month total'}
                 </Text>
                 <Text style={[styles.heroTotal, { color: colors.text, fontFamily: fonts.bold }]}>
                   {formatIndianCurrency(windowTotalPaise)}
@@ -308,6 +334,7 @@ export default function SpendAnalysisScreen() {
               >
                 {(
                   [
+                    { key: 'day', label: 'Day' },
                     { key: '7d', label: '7D' },
                     { key: 'month', label: 'Month' },
                   ] as const
@@ -342,193 +369,264 @@ export default function SpendAnalysisScreen() {
               </View>
             </View>
 
-            {activeBar ? (
-              <Text style={[styles.barDetail, { color: colors.primary, fontFamily: fonts.semibold }]}>
-                {activeBar.fullLabel}: {formatIndianCurrency(activeBar.paise)}
-              </Text>
-            ) : null}
-
-            <View style={styles.barsContainer}>
-              {barSeries.map((bar) => {
-                const isSelected = activeBar?.key === bar.key;
-                const pct = Math.max(8, Math.round((bar.paise / maxBarPaise) * 100));
-                const accent = scope === 'family' ? colors.walletCard : colors.personalCard;
-                return (
-                  <Pressable
-                    key={bar.key}
-                    onPress={() => setSelectedBarKey(bar.key)}
-                    style={styles.barCol}
-                  >
-                    <View style={styles.barTrack}>
-                      <View
-                        style={[
-                          styles.barFill,
-                          {
-                            height: `${bar.paise === 0 ? 6 : pct}%`,
-                            backgroundColor: bar.paise === 0 ? colors.border : accent,
-                            opacity: isSelected || bar.paise === 0 ? 1 : 0.42,
-                          },
-                        ]}
-                      />
-                    </View>
-                    <Text
-                      style={[
-                        styles.barLabel,
-                        {
-                          color: isSelected ? colors.text : colors.textMuted,
-                          fontFamily: isSelected ? fonts.bold : fonts.medium,
-                        },
-                      ]}
-                    >
-                      {bar.shortLabel}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </Card>
-
-        {/* Breakdown: Category | Paid by (or Share type) */}
-        <Card tone="surface">
-          <View style={{ gap: spacing.md }}>
-            <View
-              style={[
-                styles.segmentWrap,
-                { backgroundColor: colors.surfaceAlt, borderRadius: radii.md, padding: 3 },
-              ]}
-            >
-              <Pressable
-                onPress={() => setBreakdownMode('category')}
-                style={[
-                  styles.segmentBtn,
-                  {
-                    backgroundColor: breakdownMode === 'category' ? colors.surface : 'transparent',
-                    borderRadius: radii.sm,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    {
-                      color: breakdownMode === 'category' ? colors.text : colors.textMuted,
-                      fontFamily: breakdownMode === 'category' ? fonts.bold : fonts.medium,
-                    },
-                  ]}
-                >
-                  Category
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setBreakdownMode('second')}
-                style={[
-                  styles.segmentBtn,
-                  {
-                    backgroundColor: breakdownMode === 'second' ? colors.surface : 'transparent',
-                    borderRadius: radii.sm,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segmentText,
-                    {
-                      color: breakdownMode === 'second' ? colors.text : colors.textMuted,
-                      fontFamily: breakdownMode === 'second' ? fonts.bold : fonts.medium,
-                    },
-                  ]}
-                >
-                  {scope === 'family' ? 'Paid by' : 'Share type'}
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Stacked Proportional Bar */}
-            {activeRows.length > 0 ? (
-              <View style={[styles.stackedBar, { backgroundColor: colors.surfaceAlt }]}>
-                {activeRows.map((row) => (
-                  <View
-                    key={row.id}
-                    style={{
-                      flex: Math.max(1, row.paise),
-                      backgroundColor: row.color,
-                      height: '100%',
-                    }}
-                  />
-                ))}
-              </View>
-            ) : null}
-
-            {activeRows.length === 0 ? (
-              <Text style={[styles.emptyText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                No spending recorded in this period.
-              </Text>
+            {windowMode === 'day' ? (
+              <CalendarStrip selectedDateKey={selectedDayKey} onSelectDate={setSelectedDayKey} />
             ) : (
-              <View style={{ gap: spacing.sm }}>
-                {activeRows.map((row) => {
-                  const pct = Math.round((row.paise / breakdownSum) * 100);
-                  const canDrill = Boolean(row.categoryId || row.memberId);
-                  return (
-                    <Pressable
-                      key={row.id}
-                      disabled={!canDrill}
-                      onPress={() => {
-                        if (row.categoryId) {
-                          router.push({
-                            pathname: '/(tabs)/activity',
-                            params: { categoryId: row.categoryId },
-                          });
-                        } else if (row.memberId) {
-                          router.push({
-                            pathname: '/(tabs)/activity',
-                            params: { memberId: row.memberId },
-                          });
-                        }
-                      }}
-                      style={styles.breakdownRow}
-                    >
-                      <View style={styles.breakdownLeft}>
-                        <View style={[styles.dot, { backgroundColor: row.color }]} />
-                        {breakdownMode === 'category' && row.categoryId ? (
-                          <CategoryIconBadge categoryName={row.label} size={28} />
-                        ) : null}
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.rowLabel, { color: colors.text, fontFamily: fonts.semibold }]}>
-                            {row.label}
-                          </Text>
-                          <Text style={[styles.rowSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                            {pct}% of total
-                          </Text>
+              <>
+                {activeBar ? (
+                  <Text style={[styles.barDetail, { color: colors.primary, fontFamily: fonts.semibold }]}>
+                    {activeBar.fullLabel}: {formatIndianCurrency(activeBar.paise)}
+                  </Text>
+                ) : null}
+
+                <View style={styles.barsContainer}>
+                  {barSeries.map((bar) => {
+                    const isSelected = activeBar?.key === bar.key;
+                    const pct = Math.max(8, Math.round((bar.paise / maxBarPaise) * 100));
+                    const accent = scope === 'family' ? colors.walletCard : colors.personalCard;
+                    return (
+                      <Pressable
+                        key={bar.key}
+                        onPress={() => setSelectedBarKey(bar.key)}
+                        style={styles.barCol}
+                      >
+                        <View style={styles.barTrack}>
+                          <View
+                            style={[
+                              styles.barFill,
+                              {
+                                height: `${bar.paise === 0 ? 6 : pct}%`,
+                                backgroundColor: bar.paise === 0 ? colors.border : accent,
+                                opacity: isSelected || bar.paise === 0 ? 1 : 0.42,
+                              },
+                            ]}
+                          />
                         </View>
-                      </View>
-                      <View style={styles.breakdownRight}>
-                        <Text style={[styles.rowAmount, { color: colors.text, fontFamily: fonts.bold }]}>
-                          {formatIndianCurrency(row.paise)}
+                        <Text
+                          style={[
+                            styles.barLabel,
+                            {
+                              color: isSelected ? colors.text : colors.textMuted,
+                              fontFamily: isSelected ? fonts.bold : fonts.medium,
+                            },
+                          ]}
+                        >
+                          {bar.shortLabel}
                         </Text>
-                        {canDrill ? <ChevronRight size={16} color={colors.textMuted} /> : null}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
             )}
           </View>
         </Card>
 
-        {/* Deterministic Insights */}
+        {/* Breakdown Selector */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {(
+            [
+              { key: 'category', label: 'Categories' },
+              { key: 'treemap', label: 'Treemap' },
+              { key: 'heatmap', label: 'Heatmap' },
+              { key: 'merchants', label: 'Merchants' },
+              { key: 'payment', label: 'Payment' },
+              { key: 'second', label: scope === 'family' ? 'Paid by' : 'My share' },
+            ] as const
+          ).map((tab) => {
+            const active = breakdownMode === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => setBreakdownMode(tab.key)}
+                style={[
+                  styles.tabChip,
+                  {
+                    backgroundColor: active ? colors.primary : colors.surface,
+                    borderColor: active ? colors.primary : colors.border,
+                    borderRadius: 999,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabChipText,
+                    { color: active ? '#FFFFFF' : colors.text, fontFamily: active ? fonts.bold : fonts.medium },
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* Selected Visualization */}
+        <Card tone="surface">
+          {breakdownMode === 'heatmap' ? (
+            <CalendarHeatmap
+              monthKey={heatmapMonthKey}
+              onChangeMonth={setHeatmapMonthKey}
+              dailyPaiseMap={dailyHeatmapMap}
+              selectedDateKey={heatmapSelectedDay}
+              onSelectDate={setHeatmapSelectedDay}
+            />
+          ) : breakdownMode === 'treemap' ? (
+            treemapBlocks.length > 0 ? (
+              <Treemap
+                blocks={treemapBlocks}
+                onSelectBlock={(b) => {
+                  if (b.categoryId) {
+                    router.push({ pathname: '/(tabs)/activity', params: { categoryId: b.categoryId } });
+                  }
+                }}
+              />
+            ) : (
+              <Text style={[styles.emptyText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                No category spending in this period.
+              </Text>
+            )
+          ) : breakdownMode === 'merchants' ? (
+            merchantRows.length === 0 ? (
+              <Text style={[styles.emptyText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                No merchant notes recorded in this period.
+              </Text>
+            ) : (
+              <View style={{ gap: spacing.sm }}>
+                {merchantRows.slice(0, 10).map((m) => (
+                  <View key={m.merchant} style={styles.breakdownRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.rowLabel, { color: colors.text, fontFamily: fonts.semibold }]}>
+                        {m.merchant}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                        {m.count} purchase{m.count > 1 ? 's' : ''} · avg {formatIndianCurrency(m.avgPaise)}
+                      </Text>
+                    </View>
+                    <Text style={[styles.rowAmount, { color: colors.text, fontFamily: fonts.bold }]}>
+                      {formatIndianCurrency(m.paise)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )
+          ) : breakdownMode === 'payment' ? (
+            paymentRows.length === 0 ? (
+              <Text style={[styles.emptyText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                No payment data in this period.
+              </Text>
+            ) : (
+              <View style={{ gap: spacing.sm }}>
+                {paymentRows.map((p) => (
+                  <View key={p.method} style={styles.breakdownRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.rowLabel, { color: colors.text, fontFamily: fonts.semibold }]}>
+                        {p.method}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                        {p.percent === 0.5 ? '<1' : p.percent}% · {p.count} txn{p.count > 1 ? 's' : ''}
+                      </Text>
+                    </View>
+                    <Text style={[styles.rowAmount, { color: colors.text, fontFamily: fonts.bold }]}>
+                      {formatIndianCurrency(p.paise)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )
+          ) : breakdownMode === 'second' ? (
+            secondBreakdown.length === 0 ? (
+              <Text style={[styles.emptyText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                No data in this period.
+              </Text>
+            ) : (
+              <View style={{ gap: spacing.sm }}>
+                {secondBreakdown.map((row, idx) => (
+                  <Pressable
+                    key={row.id}
+                    disabled={!row.memberId}
+                    onPress={() => {
+                      if (row.memberId) {
+                        router.push({ pathname: '/(tabs)/activity', params: { memberId: row.memberId } });
+                      }
+                    }}
+                    style={styles.breakdownRow}
+                  >
+                    <View style={styles.breakdownLeft}>
+                      <View style={[styles.dot, { backgroundColor: CHART_PALETTE[idx % CHART_PALETTE.length] }]} />
+                      <Text style={[styles.rowLabel, { color: colors.text, fontFamily: fonts.semibold }]}>
+                        {row.label}
+                      </Text>
+                    </View>
+                    <View style={styles.breakdownRight}>
+                      <Text style={[styles.rowAmount, { color: colors.text, fontFamily: fonts.bold }]}>
+                        {formatIndianCurrency(row.paise)}
+                      </Text>
+                      {row.memberId ? <ChevronRight size={16} color={colors.textMuted} /> : null}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            )
+          ) : categoryRows.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+              No spending recorded in this period.
+            </Text>
+          ) : (
+            <View style={{ gap: spacing.sm }}>
+              {categoryRows.map((c, idx) => (
+                <Pressable
+                  key={c.categoryId ?? c.categoryName}
+                  disabled={!c.categoryId}
+                  onPress={() => {
+                    if (c.categoryId) {
+                      router.push({ pathname: '/(tabs)/activity', params: { categoryId: c.categoryId } });
+                    }
+                  }}
+                  style={styles.breakdownRow}
+                >
+                  <View style={styles.breakdownLeft}>
+                    <View style={[styles.dot, { backgroundColor: CHART_PALETTE[idx % CHART_PALETTE.length] }]} />
+                    {c.categoryId ? <CategoryIconBadge categoryName={c.categoryName} size={28} /> : null}
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.rowLabel, { color: colors.text, fontFamily: fonts.semibold }]}>
+                        {c.categoryName}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: colors.textMuted, fontFamily: fonts.medium }]}>
+                        {c.percent === 0.5 ? '<1' : c.percent}% · {c.count} expense{c.count > 1 ? 's' : ''}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.breakdownRight}>
+                    <Text style={[styles.rowAmount, { color: colors.text, fontFamily: fonts.bold }]}>
+                      {formatIndianCurrency(c.paise)}
+                    </Text>
+                    {c.categoryId ? <ChevronRight size={16} color={colors.textMuted} /> : null}
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Card>
+
+        {/* Deterministic Insights + Recurring Detection */}
         <Card tone="surface">
           <View style={styles.insightRow}>
             <View style={[styles.insightIcon, { backgroundColor: colors.softPrimary }]}>
               <Sparkles size={18} color={colors.primary} />
             </View>
-            <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flex: 1, gap: 4 }}>
               <Text style={[styles.eyebrow, { color: colors.textMuted, fontFamily: fonts.bold }]}>
                 SPENDING INSIGHT
               </Text>
               <Text style={[styles.insightText, { color: colors.text, fontFamily: fonts.medium }]}>
                 {insightText}
               </Text>
+              {recurringCandidates.length > 0 ? (
+                <Text style={[styles.rowSub, { color: colors.primary, fontFamily: fonts.semibold }]}>
+                  Detected {recurringCandidates.length} recurring pattern ({recurringCandidates[0].merchant} · {recurringCandidates[0].frequency})
+                </Text>
+              ) : null}
             </View>
           </View>
         </Card>
@@ -564,13 +662,8 @@ const styles = StyleSheet.create({
   barTrack: { width: '100%', flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
   barFill: { width: '68%', borderRadius: 6, minHeight: 4 },
   barLabel: { fontSize: 11 },
-  stackedBar: {
-    height: 12,
-    borderRadius: 999,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    gap: 2,
-  },
+  tabChip: { paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1 },
+  tabChipText: { fontSize: 13 },
   emptyText: { fontSize: 14, textAlign: 'center', paddingVertical: 12 },
   breakdownRow: {
     flexDirection: 'row',
