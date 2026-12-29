@@ -49,7 +49,7 @@ export function CalendarStrip({
   const todayKey = getIstDateKey(new Date());
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [modalMonthKey, setModalMonthKey] = useState(() => selectedDateKey.slice(0, 7));
-  const stripScrollRef = useRef<ScrollView>(null);
+  const stripScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // 21-day window centered around selectedDateKey (or up to today)
   const visibleDays = useMemo(() => {
