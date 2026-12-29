@@ -347,4 +347,42 @@ describe('V2.3 Required Financial Reconciliation Fixture (Chirag, Bhavy, Priya)'
       calculateFamilySpendingPaise([decExpense, privParent, privRefund], '2026-12')
     ).toBe(50000);
   });
+
+  test('isolates private refunds from public member contributions', () => {
+    const pubExp = makeTx({
+      id: 'pub-1000',
+      user_id: 'priya',
+      amount: 1000,
+      is_private: false,
+      occurred_at: '2026-12-10T12:00:00+05:30',
+    });
+    const privExp = makeTx({
+      id: 'priv-800',
+      user_id: 'priya',
+      amount: 800,
+      is_private: true,
+      occurred_at: '2026-12-11T12:00:00+05:30',
+    });
+    const privRef = makeTx({
+      id: 'priv-ref-300',
+      user_id: 'priya',
+      type: 'refund',
+      amount: 300,
+      refund_of_id: 'priv-800',
+      is_private: true,
+      occurred_at: '2026-12-12T12:00:00+05:30',
+    });
+    const list = [pubExp, privExp, privRef];
+    expect(calculateFamilySpendingPaise(list, '2026-12')).toBe(100000);
+    const contribs = calculateMemberContributions(
+      list,
+      new Map(),
+      [{ user_id: 'priya', profile_name: 'Priya' }],
+      '2026-12'
+    );
+    expect(contribs[0].sharePaise).toBe(100000); // Public contribution stays ₹1,000
+    const bd = calculatePersonalBreakdown(list, new Map(), 'priya', '2026-12');
+    expect(bd.totalPaise).toBe(150000); // ₹1,000 + ₹800 - ₹300
+    expect(bd.privatePaise - bd.privateRefundReductionPaise).toBe(50000); // Net private ₹500
+  });
 });

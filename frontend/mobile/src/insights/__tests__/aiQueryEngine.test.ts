@@ -140,5 +140,25 @@ describe('AI Financial Query Engine (V2.1/V2.2)', () => {
     const billsRes = answerFinancialQuestion('How much did we spend on Bills?', billsSnap);
     expect(billsRes?.answer).toContain('₹924');
     expect(billsRes?.answer).toContain('Bills');
+
+    expect(parseIndianQueryAmountPaise('50 hazar')).toBe(5000000);
+  });
+
+  test('counts only personal eligible transactions and passes personal scope in AI actions', () => {
+    const mixedSnap: AiContextSnapshot = {
+      ...snap,
+      expenses: [
+        makeTx({ id: 'c1', user_id: 'chirag', amount: 400 }),
+        makeTx({ id: 'b1', user_id: 'bhavy', amount: 700 }), // unrelated public family expense
+      ],
+    };
+    const res = answerFinancialQuestion('How much did I spend personally?', mixedSnap);
+    expect(res?.answer).toContain('₹400');
+    expect(res?.answer).toContain('across 1 expense');
+    expect(res?.actions[0].params?.memberId).toBe('chirag');
+    expect(res?.actions[0].params?.budgetDrilldown).toBe('1');
+
+    const noSpend = answerFinancialQuestion('Which days had no expenses?', mixedSnap);
+    expect(noSpend?.answer).toContain('no-spend day');
   });
 });

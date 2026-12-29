@@ -9,6 +9,7 @@ import {
   getCategorySpending,
   getDailySpending,
   getMerchantSpending,
+  getNoSpendDays,
   getPaymentMethodSpending,
   getSpendingComparison,
   resolvePersonalTxDeltaPaise,
@@ -120,6 +121,23 @@ function detectRange(
     const yKey = getIstDateKey(new Date(Date.now() - 86400000));
     return { kind: 'yesterday', startKey: yKey, endKey: yKey, monthKey: yKey.slice(0, 7), label: 'yesterday' };
   }
+  const lastWeekdayMatch = q.match(/\blast\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+  if (lastWeekdayMatch) {
+    const targetIdx = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(
+      lastWeekdayMatch[1].toLowerCase()
+    );
+    const todayNoon = new Date(`${todayKey}T12:00:00+05:30`);
+    const curIdx = todayNoon.getUTCDay();
+    const diff = ((curIdx - targetIdx + 7) % 7) || 7;
+    const dKey = getIstDateKey(new Date(todayNoon.getTime() - diff * 86400000));
+    return {
+      kind: 'yesterday',
+      startKey: dKey,
+      endKey: dKey,
+      monthKey: dKey.slice(0, 7),
+      label: `last ${lastWeekdayMatch[1][0].toUpperCase()}${lastWeekdayMatch[1].slice(1).toLowerCase()}`,
+    };
+  }
   if (/\b(today|aaj)\b/i.test(q)) {
     return { kind: 'today', startKey: todayKey, endKey: todayKey, monthKey: thisMonth, label: 'today' };
   }
@@ -196,12 +214,17 @@ function matchMember(
  */
 export function parseIndianQueryAmountPaise(raw: string): number | null {
   const cleaned = raw.trim().toLowerCase().replace(/^₹\s*/, '').replace(/,/g, '');
-  const m = cleaned.match(/^(\d+(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?$/i);
+  const m = cleaned.match(/^(\d+(?:\.\d+)?)\s*(k|hazar|hazaar|thousand|lakh|lakhs|lac|lacs)?$/i);
   if (!m) return null;
   const num = Number(m[1]);
   if (!Number.isFinite(num) || num < 0) return null;
   const unit = (m[2] ?? '').toLowerCase();
-  const mult = unit === 'k' ? 1000 : unit.startsWith('la') ? 100000 : 1;
+  const mult =
+    unit === 'k' || unit === 'hazar' || unit === 'hazaar' || unit === 'thousand'
+      ? 1000
+      : unit.startsWith('la')
+        ? 100000
+        : 1;
   return Math.round(num * mult * 100);
 }
 
@@ -511,7 +534,12 @@ export function answerFinancialQuestion(
           {
             label: `View ${matches.length} matching`,
             pathname: '/(tabs)/activity',
-            params: { minAmount: String(thresholdPaise / 100), strictMin: '1' },
+            params: {
+              minAmount: String(thresholdPaise / 100),
+              strictMin: '1',
+              monthKey: range.monthKey,
+              ...(scope === 'personal' ? { memberId: snap.userId, budgetDrilldown: '1' } : {}),
+            },
           },
         ],
         nextContext: { scope },
@@ -542,7 +570,12 @@ export function answerFinancialQuestion(
           {
             label: `View ${matches.length} matching`,
             pathname: '/(tabs)/activity',
-            params: { maxAmount: String(thresholdPaise / 100), strictMax: '1' },
+            params: {
+              maxAmount: String(thresholdPaise / 100),
+              strictMax: '1',
+              monthKey: range.monthKey,
+              ...(scope === 'personal' ? { memberId: snap.userId, budgetDrilldown: '1' } : {}),
+            },
           },
         ],
         nextContext: { scope },
@@ -633,7 +666,11 @@ export function answerFinancialQuestion(
       scope === 'family'
         ? calculateFamilySpendingPaise(periodTxs)
         : calculatePersonalSpendingPaise(periodTxs, snap.sharesByTxId, snap.userId, null, snap.expenses);
-    const actParams: Record<string, string> = { categoryId: matchedCat.id, monthKey: range.monthKey };
+    const actParams: Record<string, string> = {
+      categoryId: matchedCat.id,
+      monthKey: range.monthKey,
+      ...(scope === 'personal' ? { memberId: snap.userId, budgetDrilldown: '1' } : {}),
+    };
     if (!row || row.paise === 0) {
       return {
         answer: `You spent ₹0 on ${matchedCat.name} ${range.label} (${scope} scope).`,
@@ -672,6 +709,16 @@ export function answerFinancialQuestion(
     };
   }
 
+  // 8b. No-spend days ("Which days had no expenses?")
+  if (/\b(no[- ]?spend|no expenses|zero spend|kuch kharch nahi)\b/i.test(lower)) {
+    const ns = getNoSpendDays(snap.expenses, range.monthKey, scope, snap.userId);
+    return {
+      answer: `You had ${ns.noSpendDays} no-spend day${ns.noSpendDays === 1 ? '' : 's'} out of ${ns.elapsedDays} elapsed days in ${range.monthKey} (${ns.activeDays} active day${ns.activeDays === 1 ? '' : 's'}).`,
+      actions: [{ label: 'Open Spend Analysis', pathname: '/analytics' }],
+      nextContext: { scope },
+    };
+  }
+
   // 9. General total spending ("How much did we spend this month?" / "today" / "yesterday" / "between 10 and 20 Dec")
   if (
     /\b(spend|spent|kharch|kharcha|total|kitna|kitne|how much)\b/i.test(lower) ||
@@ -696,12 +743,16 @@ export function answerFinancialQuestion(
         ? calculateFamilySpendingPaise(periodTxs)
         : calculatePersonalSpendingPaise(periodTxs, snap.sharesByTxId, snap.userId, null, snap.expenses);
     const count = periodTxs.filter(
-      (t) => t.type === 'expense' && (scope === 'family' ? !t.is_private : !t.is_private || t.user_id === snap.userId)
+      (t) => getScopedExpenseAmountPaise(t, scope, snap, txMap) > 0
     ).length;
+    const generalParams: Record<string, string> = {
+      monthKey: range.monthKey,
+      ...(scope === 'personal' ? { memberId: snap.userId, budgetDrilldown: '1' } : {}),
+    };
     return {
       answer: `${scope === 'family' ? 'Family' : 'Your personal'} spending ${range.label} is ${formatIndianCurrency(totalPaise)} across ${count} expense${count === 1 ? '' : 's'}.`,
       actions: [
-        { label: 'View Activity', pathname: '/(tabs)/activity' },
+        { label: 'View Activity', pathname: '/(tabs)/activity', params: generalParams },
         { label: 'Open Spend Analysis', pathname: '/analytics' },
       ],
       nextContext: {

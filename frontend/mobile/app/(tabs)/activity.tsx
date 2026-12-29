@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -26,8 +26,8 @@ import {
   Toast,
   Treemap,
 } from '../../src/components';
-import { useExpenses } from '../../src/expenses/ExpensesProvider';
-import { formatIndianCurrency } from '../../src/expenses/financialEngine';
+import { useExpenses, type ExpenseListItem } from '../../src/expenses/ExpensesProvider';
+import { formatIndianCurrency, resolvePersonalTxDeltaPaise } from '../../src/expenses/financialEngine';
 import {
   ActivityTypeFilter,
   calculateTotalsPaise,
@@ -206,12 +206,46 @@ export default function ActivityTabScreen() {
     ]
   );
 
-  const { netExpensePaise } = useMemo(
-    () => calculateTotalsPaise(filtered),
-    [filtered]
+  const allTxMap = useMemo(() => new Map(expenses.map((e) => [e.id, e])), [expenses]);
+
+  const getDisplaySignedPaise = useCallback(
+    (item: ExpenseListItem): number => {
+      if (budgetDrilldown && memberIdFilter) {
+        return resolvePersonalTxDeltaPaise(item, sharesByTxId, memberIdFilter, allTxMap).delta;
+      }
+      const amt = Math.round(Number(item.amount) * 100);
+      return item.type === 'refund' ? -amt : item.type === 'expense' ? amt : 0;
+    },
+    [budgetDrilldown, memberIdFilter, sharesByTxId, allTxMap]
   );
 
-  const dayGroups = useMemo(() => groupByIstDay(filtered), [filtered]);
+  const netExpensePaise = useMemo(() => {
+    if (budgetDrilldown && memberIdFilter) {
+      let sum = 0;
+      for (const item of filtered) {
+        if (item.deleted_at || item.status === 'flagged') continue;
+        if (item.type !== 'expense' && item.type !== 'refund') continue;
+        sum += getDisplaySignedPaise(item);
+      }
+      return sum;
+    }
+    return calculateTotalsPaise(filtered).netExpensePaise;
+  }, [filtered, budgetDrilldown, memberIdFilter, getDisplaySignedPaise]);
+
+  const dayGroups = useMemo(() => {
+    const groups = groupByIstDay(filtered);
+    if (!(budgetDrilldown && memberIdFilter)) return groups;
+    return groups.map((g) => ({
+      ...g,
+      dayNetExpensePaise: g.items.reduce(
+        (s, it) =>
+          it.deleted_at || it.status === 'flagged' || (it.type !== 'expense' && it.type !== 'refund')
+            ? s
+            : s + getDisplaySignedPaise(it),
+        0
+      ),
+    }));
+  }, [filtered, budgetDrilldown, memberIdFilter, getDisplaySignedPaise]);
 
   const categoryById = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -224,10 +258,9 @@ export default function ActivityTabScreen() {
     for (const tx of filtered) {
       if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') continue;
       if (tx.type !== 'expense' && tx.type !== 'refund') continue;
-      if (scope === 'family' && tx.is_private) continue;
+      if (scope === 'family' && !budgetDrilldown && tx.is_private) continue;
       if (scope === 'personal' && tx.is_private && tx.user_id !== user?.id) continue;
-      const amt = Math.round(Number(tx.amount) * 100);
-      const delta = tx.type === 'expense' ? amt : -amt;
+      const delta = getDisplaySignedPaise(tx);
       const catId = tx.category_id ?? null;
       const label = tx.category_name ?? 'Other';
       const key = catId ?? label;
@@ -245,7 +278,7 @@ export default function ActivityTabScreen() {
       sharePercent: total > 0 ? Math.round((b.spentPaise * 100) / total) : 0,
       isPrivateGroup: false,
     }));
-  }, [filtered, privateOnly, user?.id]);
+  }, [filtered, privateOnly, user?.id, budgetDrilldown, getDisplaySignedPaise]);
 
   const activeAdvancedCount = useMemo(() => {
     let count = 0;
@@ -288,6 +321,8 @@ export default function ActivityTabScreen() {
     setPaymentMethodFilter(null);
     setMinAmountText('');
     setMaxAmountText('');
+    setStrictMin(false);
+    setStrictMax(false);
     setSplitOnly(false);
   };
 
@@ -711,6 +746,10 @@ export default function ActivityTabScreen() {
                   ? `${item.owner_name} · Private`
                   : item.note?.trim() || item.category_name || 'Expense';
 
+                const rowPaise = Math.abs(getDisplaySignedPaise(item));
+                const fullPaise = Math.round(Number(item.amount) * 100);
+                const isShareView = budgetDrilldown && memberIdFilter && rowPaise > 0 && rowPaise !== fullPaise;
+
                 return (
                   <Pressable
                     key={item.id}
@@ -755,6 +794,7 @@ export default function ActivityTabScreen() {
                         >
                           {masked ? 'Private' : `Paid by ${payerName}`}
                           {isSplit ? ' · Split' : ''}
+                          {isShareView ? ` · Share of ${formatIndianCurrency(fullPaise)}` : ''}
                           {!masked && item.payment_method ? ` · ${item.payment_method}` : ''}
                           {' · '}
                           {formatIstDateTime(item.occurred_at)}
@@ -762,7 +802,7 @@ export default function ActivityTabScreen() {
                       </View>
                     </View>
                     <Amount
-                      value={Number(item.amount)}
+                      value={rowPaise / 100}
                       size="md"
                       polarity={pres.polarity}
                       showSign={pres.showSign}

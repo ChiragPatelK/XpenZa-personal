@@ -140,6 +140,8 @@ export interface PersonalSpendingBreakdown {
   individualPaise: number;
   splitSharesPaise: number;
   privatePaise: number;
+  publicRefundReductionPaise: number;
+  privateRefundReductionPaise: number;
   refundReductionPaise: number;
   totalPaise: number;
 }
@@ -171,7 +173,7 @@ export function resolvePersonalTxDeltaPaise(
   sharesByTxId: Map<string, ShareAllocation[]>,
   userId: string,
   txMap: Map<string, ExpenseListItem>
-): { delta: number; bucket: 'individual' | 'split' | 'private' | 'refund' | 'none' } {
+): { delta: number; bucket: 'individual' | 'split' | 'private' | 'refund' | 'private_refund' | 'none' } {
   if (tx.deleted_at || tx.is_demo || tx.status === 'flagged') {
     return { delta: 0, bucket: 'none' };
   }
@@ -202,7 +204,7 @@ export function resolvePersonalTxDeltaPaise(
   if (parent) {
     if (parent.is_private) {
       return parent.user_id === userId
-        ? { delta: -amt, bucket: 'refund' }
+        ? { delta: -amt, bucket: 'private_refund' }
         : { delta: 0, bucket: 'none' };
     }
     const parentShares = sharesByTxId.get(parent.id);
@@ -213,6 +215,11 @@ export function resolvePersonalTxDeltaPaise(
     }
     return getTxPayer(parent) === userId
       ? { delta: -amt, bucket: 'refund' }
+      : { delta: 0, bucket: 'none' };
+  }
+  if (tx.is_private) {
+    return tx.user_id === userId
+      ? { delta: -amt, bucket: 'private_refund' }
       : { delta: 0, bucket: 'none' };
   }
   return tx.user_id === userId
@@ -230,7 +237,8 @@ export function calculatePersonalBreakdown(
   let individualPaise = 0;
   let splitSharesPaise = 0;
   let privatePaise = 0;
-  let refundReductionPaise = 0;
+  let publicRefundReductionPaise = 0;
+  let privateRefundReductionPaise = 0;
 
   const txMap = buildTxLookup(txs, allTxs);
 
@@ -240,14 +248,18 @@ export function calculatePersonalBreakdown(
     if (bucket === 'individual') individualPaise += delta;
     else if (bucket === 'split') splitSharesPaise += delta;
     else if (bucket === 'private') privatePaise += delta;
-    else if (bucket === 'refund') refundReductionPaise += Math.abs(delta);
+    else if (bucket === 'refund') publicRefundReductionPaise += Math.abs(delta);
+    else if (bucket === 'private_refund') privateRefundReductionPaise += Math.abs(delta);
   }
 
+  const refundReductionPaise = publicRefundReductionPaise + privateRefundReductionPaise;
   const totalPaise = individualPaise + splitSharesPaise + privatePaise - refundReductionPaise;
   return {
     individualPaise,
     splitSharesPaise,
     privatePaise,
+    publicRefundReductionPaise,
+    privateRefundReductionPaise,
     refundReductionPaise,
     totalPaise,
   };
@@ -280,7 +292,7 @@ export function calculateMemberContributions(
   return members.map((m) => {
     const paidPaise = calculateAmountPaidPaise(txs, m.user_id, monthKey);
     const bd = calculatePersonalBreakdown(txs, sharesByTxId, m.user_id, monthKey, allTxs);
-    const nonPrivateShare = Math.max(0, bd.individualPaise + bd.splitSharesPaise - bd.refundReductionPaise);
+    const nonPrivateShare = bd.individualPaise + bd.splitSharesPaise - bd.publicRefundReductionPaise;
     return {
       userId: m.user_id,
       name: m.profile_name,
@@ -313,10 +325,11 @@ export function getMemberAllocatedShare(
   txs: ExpenseListItem[],
   sharesByTxId: Map<string, ShareAllocation[]>,
   userId: string,
-  monthKey?: string | null
+  monthKey?: string | null,
+  allTxs?: ExpenseListItem[]
 ): number {
-  const bd = calculatePersonalBreakdown(txs, sharesByTxId, userId, monthKey);
-  return Math.max(0, bd.individualPaise + bd.splitSharesPaise - bd.refundReductionPaise);
+  const bd = calculatePersonalBreakdown(txs, sharesByTxId, userId, monthKey, allTxs);
+  return bd.individualPaise + bd.splitSharesPaise - bd.publicRefundReductionPaise;
 }
 
 export function getDailySpending(

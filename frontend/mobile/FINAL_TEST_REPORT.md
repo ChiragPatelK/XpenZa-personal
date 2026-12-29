@@ -6,7 +6,7 @@
 - **Jest (`npm test -- --runInBand --watchAll=false`):** **23/23 suites passed, 144/144 tests passed**
 - **Expo Doctor (`npx expo-doctor`):** **20/20 checks passed**
 
-## Newly Added V2.3 / Final Submission Regression Tests
+## Newly Added Regression Tests
 1. `src/expenses/__tests__/financialEngine.test.ts`:
    - Chirag/Bhavy/Priya reconciliation fixture (Family `₹1,500`, Chirag `₹300`, Bhavy `₹900`, Priya `₹700`; Paid `₹900`/`₹600`/`₹0`; personal merchant & payment method allocated shares).
    - ₹300 refund on ₹900 shared expense (same-month & cross-period Nov→Dec).

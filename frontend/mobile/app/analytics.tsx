@@ -375,26 +375,38 @@ export default function SpendAnalysisScreen() {
             </View>
 
             {windowMode === 'day' ? (
-              <CalendarStrip selectedDateKey={selectedDayKey} onSelectDate={setSelectedDayKey} />
-            ) : (
-              <>
-                {activeBar ? (
-                  <Text style={[styles.barDetail, { color: colors.primary, fontFamily: fonts.semibold }]}>
-                    {activeBar.fullLabel}: {formatIndianCurrency(activeBar.paise)}
-                  </Text>
-                ) : null}
+              <CalendarStrip
+                selectedDateKey={selectedDayKey}
+                onSelectDate={(dk) => {
+                  setSelectedDayKey(dk);
+                  setSelectedBarKey(dk);
+                }}
+              />
+            ) : null}
 
-                <View style={styles.barsContainer}>
-                  {barSeries.map((bar) => {
-                    const isSelected = activeBar?.key === bar.key;
-                    const pct = Math.max(8, Math.round((bar.paise / maxBarPaise) * 100));
-                    const accent = scope === 'family' ? colors.walletCard : colors.personalCard;
-                    return (
-                      <Pressable
-                        key={bar.key}
-                        onPress={() => setSelectedBarKey(bar.key)}
-                        style={styles.barCol}
-                      >
+            {activeBar ? (
+              <Text style={[styles.barDetail, { color: colors.primary, fontFamily: fonts.semibold }]}>
+                {activeBar.fullLabel}: {formatIndianCurrency(activeBar.paise)}
+              </Text>
+            ) : null}
+
+            <View style={styles.barsContainer}>
+              {barSeries.map((bar) => {
+                const isSelected =
+                  windowMode === 'day' ? bar.key === selectedDayKey : activeBar?.key === bar.key;
+                const pct = Math.max(8, Math.round((bar.paise / maxBarPaise) * 100));
+                const accent = scope === 'family' ? colors.walletCard : colors.personalCard;
+                return (
+                  <Pressable
+                    key={bar.key}
+                    onPress={() => {
+                      setSelectedBarKey(bar.key);
+                      if (windowMode === 'day') {
+                        setSelectedDayKey(bar.key);
+                      }
+                    }}
+                    style={styles.barCol}
+                  >
                         <View style={styles.barTrack}>
                           <View
                             style={[
@@ -419,11 +431,9 @@ export default function SpendAnalysisScreen() {
                           {bar.shortLabel}
                         </Text>
                       </Pressable>
-                    );
-                  })}
-                </View>
-              </>
-            )}
+                );
+              })}
+            </View>
           </View>
         </Card>
 
