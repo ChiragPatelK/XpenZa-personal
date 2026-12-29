@@ -169,7 +169,7 @@ export default function BudgetTabScreen() {
         }
         contentContainerStyle={[
           styles.scroll,
-          { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 132 },
         ]}
       >
         <View style={styles.headerRow}>

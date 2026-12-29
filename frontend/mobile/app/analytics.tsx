@@ -272,7 +272,7 @@ export default function SpendAnalysisScreen() {
         <View style={{ width: 64 }} />
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: 96 }}>
         {/* Family | Personal Toggle */}
         <View
           style={[

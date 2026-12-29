@@ -34,6 +34,7 @@ interface FamilyContextValue {
   transferHead: (userId: string) => Promise<ActionResult>;
   leaveFamily: () => Promise<ActionResult>;
   updateMyRelation: (relation: string) => Promise<ActionResult>;
+  renameFamily: (name: string) => Promise<ActionResult>;
 }
 
 const FamilyContext = createContext<FamilyContextValue | null>(null);
@@ -235,6 +236,30 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
     [user, family, refreshFamily]
   );
 
+  const renameFamily = useCallback(
+    async (name: string): Promise<ActionResult> => {
+      if (!user || !family) return { error: 'No active family' };
+      if (myMembership?.role !== 'primary_head') {
+        return { error: 'Only the primary head can rename the family' };
+      }
+      const clean = name.trim();
+      if (!clean) return { error: 'Family name is required' };
+      if (clean === family.name.trim()) return { error: null };
+      try {
+        const { error } = await supabase
+          .from('families')
+          .update({ name: clean })
+          .eq('id', family.id);
+        if (error) return { error: formatAuthError(error) };
+        await refreshFamily();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, family, myMembership?.role, refreshFamily]
+  );
+
   const value = useMemo<FamilyContextValue>(
     () => ({
       family,
@@ -255,6 +280,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       transferHead,
       leaveFamily,
       updateMyRelation,
+      renameFamily,
     }),
     [
       family,
@@ -274,6 +300,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       transferHead,
       leaveFamily,
       updateMyRelation,
+      renameFamily,
     ]
   );
 

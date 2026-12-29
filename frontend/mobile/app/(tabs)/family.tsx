@@ -8,6 +8,7 @@ import {
   Eye,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   Share2,
@@ -65,6 +66,7 @@ export default function FamilyTabScreen() {
     removeMember,
     transferHead,
     leaveFamily,
+    renameFamily,
   } = useFamily();
 
   const [setupTab, setSetupTab] = useState<SetupTab>('create');
@@ -75,6 +77,24 @@ export default function FamilyTabScreen() {
   const [selectedMember, setSelectedMember] = useState<FamilyMemberWithProfile | null>(null);
   const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
   const [leaveSheetOpen, setLeaveSheetOpen] = useState(false);
+  const [renameSheetOpen, setRenameSheetOpen] = useState(false);
+  const [editFamilyName, setEditFamilyName] = useState('');
+
+  const handleRenameFamily = async () => {
+    if (!editFamilyName.trim()) {
+      setToast({ message: 'Enter a family name.', tone: 'yellow' });
+      return;
+    }
+    setBusy(true);
+    const res = await renameFamily(editFamilyName);
+    setBusy(false);
+    if (res.error) {
+      setToast({ message: res.error, tone: 'red' });
+    } else {
+      setRenameSheetOpen(false);
+      setToast({ message: 'Family name updated', tone: 'green' });
+    }
+  };
   const [familyTab, setFamilyTab] = useState<'overview' | 'income_vs_expense'>('overview');
   const [ownerIncomes, setOwnerIncomes] = useState<OwnerMonthlyIncome[]>([]);
   const [incomeSource, setIncomeSource] = useState('');
@@ -252,7 +272,7 @@ export default function FamilyTabScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scroll,
-          { padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxl },
+          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 132 },
         ]}
       >
         <Text style={[styles.title, { color: colors.text, fontFamily: fonts.bold }]}>Family</Text>
@@ -357,6 +377,23 @@ export default function FamilyTabScreen() {
                       {members.length} member{members.length === 1 ? '' : 's'}
                     </Text>
                   </View>
+                  {isPrimaryHead ? (
+                    <Pressable
+                      onPress={() => {
+                        setEditFamilyName(family.name);
+                        setRenameSheetOpen(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Rename family"
+                      hitSlop={8}
+                      style={[
+                        styles.walletIconBox,
+                        { backgroundColor: 'rgba(255,255,255,0.16)' },
+                      ]}
+                    >
+                      <Pencil size={16} color="#FFFFFF" strokeWidth={2.2} />
+                    </Pressable>
+                  ) : null}
                 </View>
                 <View>
                   <Text style={[styles.metaText, { color: 'rgba(255,255,255,0.75)', fontFamily: fonts.regular }]}>
@@ -808,6 +845,33 @@ export default function FamilyTabScreen() {
             onPress={handleConfirmLeave}
           />
           <Button label="Cancel" variant="surface" fullWidth onPress={() => setLeaveSheetOpen(false)} />
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={renameSheetOpen}
+        title="Rename family"
+        onClose={() => setRenameSheetOpen(false)}
+      >
+        <View style={{ gap: spacing.md }}>
+          <Input
+            label="Family name"
+            value={editFamilyName}
+            onChangeText={setEditFamilyName}
+            placeholder="e.g. Patel Family"
+            maxLength={60}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={() => void handleRenameFamily()}
+          />
+          <Button
+            label="Save family name"
+            variant="primary"
+            fullWidth
+            loading={busy}
+            onPress={() => void handleRenameFamily()}
+          />
+          <Button label="Cancel" variant="surface" fullWidth onPress={() => setRenameSheetOpen(false)} />
         </View>
       </BottomSheet>
     </SafeAreaView>

@@ -274,7 +274,7 @@ export default function HomeScreen() {
         }
         contentContainerStyle={[
           styles.scroll,
-          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 112 },
+          { padding: spacing.lg, gap: spacing.lg, paddingBottom: 132 },
         ]}
       >
         {/* Top Brand + Hide Amounts + Avatar Header */}

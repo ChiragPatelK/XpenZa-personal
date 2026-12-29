@@ -635,7 +635,7 @@ export default function ActivityTabScreen() {
         contentContainerStyle={{
           padding: spacing.lg,
           gap: spacing.md,
-          paddingBottom: 120,
+          paddingBottom: 132,
         }}
         ListEmptyComponent={
           <EmptyState
