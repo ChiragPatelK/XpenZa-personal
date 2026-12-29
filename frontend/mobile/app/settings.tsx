@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Database, FileSpreadsheet, HelpCircle, LogOut, MessageSquare, Moon, Sparkles, Sun, Trash2, User } from 'lucide-react-native';
+import { ArrowLeft, Database, FileSpreadsheet, HelpCircle, KeyRound, LogOut, MessageSquare, Moon, Pencil, Sparkles, Sun, Trash2, User } from 'lucide-react-native';
 import { useAuth } from '../src/auth/AuthProvider';
-import { BottomSheet, Button, Card, Toast } from '../src/components';
+import { validateName, validatePassword } from '../src/auth/validation';
+import { BottomSheet, Button, Card, Input, Toast } from '../src/components';
 import { useExpenses } from '../src/expenses/ExpensesProvider';
 import { useFamily } from '../src/family/FamilyProvider';
 import { supabase } from '../src/lib/supabase';
@@ -14,12 +15,19 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { theme, mode, toggleMode } = useTheme();
   const { colors, fonts, spacing } = theme;
-  const { user, profile, signOut } = useAuth();
-  const { family, myRole } = useFamily();
+  const { user, profile, signOut, updateProfileName, updatePassword } = useAuth();
+  const { family, myMembership, myRole, updateMyRelation } = useFamily();
   const { demoMode, enableDemoMode, disableDemoMode, refreshExpenses } = useExpenses();
   const [busy, setBusy] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
+  const [editSheetOpen, setEditSheetOpen] = useState(false);
+  const [editName, setEditName] = useState(profile?.name ?? '');
+  const [editRelation, setEditRelation] = useState(myMembership?.relation ?? '');
+  const [pwSheetOpen, setPwSheetOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' } | null>(null);
+  const isEmailAccount =
+    !user?.app_metadata?.provider || user.app_metadata.provider === 'email';
 
   const handleSeedDemo = async () => {
     enableDemoMode();
@@ -90,9 +98,20 @@ export default function SettingsScreen() {
               {family ? (
                 <Text style={[styles.meta, { color: colors.onAccent, fontFamily: fonts.medium }]}>
                   {family.name} · {myRole}
+                  {myMembership?.relation ? ` · ${myMembership.relation}` : ''}
                 </Text>
               ) : null}
             </View>
+            <Button
+              label="Edit"
+              variant="surface"
+              icon={<Pencil size={15} color={colors.text} strokeWidth={2} />}
+              onPress={() => {
+                setEditName(profile?.name ?? '');
+                setEditRelation(myMembership?.relation ?? '');
+                setEditSheetOpen(true);
+              }}
+            />
           </View>
         </Card>
 
@@ -186,6 +205,18 @@ export default function SettingsScreen() {
           onPress={() => void signOut()}
         />
 
+        {isEmailAccount ? (
+          <Button
+            label="Change password"
+            variant="surface"
+            fullWidth
+            icon={<KeyRound size={18} color={colors.text} strokeWidth={2} />}
+            onPress={() => {
+              setNewPassword('');
+              setPwSheetOpen(true);
+            }}
+          />
+        ) : null}
         <Button
           label="Delete my account"
           variant="surface"
@@ -218,6 +249,103 @@ export default function SettingsScreen() {
             onPress={() => void handleConfirmDeleteAccount()}
           />
           <Button label="Cancel" variant="surface" fullWidth onPress={() => setDeleteSheetOpen(false)} />
+        </View>
+      </BottomSheet>
+      <BottomSheet
+        visible={editSheetOpen}
+        title="Edit your info"
+        onClose={() => setEditSheetOpen(false)}
+      >
+        <View style={{ gap: spacing.md }}>
+          <Input
+            label="Display name"
+            placeholder="Your name"
+            value={editName}
+            onChangeText={setEditName}
+          />
+          {family ? (
+            <Input
+              label="Relation in family (optional)"
+              placeholder="e.g. Father, Mother, Son"
+              value={editRelation}
+              onChangeText={setEditRelation}
+            />
+          ) : null}
+          <Button
+            label="Save changes"
+            variant="primary"
+            fullWidth
+            loading={busy}
+            onPress={async () => {
+              const nameErr = validateName(editName);
+              if (nameErr) {
+                setToast({ message: nameErr, tone: 'red' });
+                return;
+              }
+              setBusy(true);
+              try {
+                const res = await updateProfileName(editName);
+                if (res.error) {
+                  setToast({ message: res.error, tone: 'red' });
+                  return;
+                }
+                if (family) {
+                  const relRes = await updateMyRelation(editRelation);
+                  if (relRes.error) {
+                    setToast({ message: relRes.error, tone: 'red' });
+                    return;
+                  }
+                }
+                await refreshExpenses();
+                setEditSheetOpen(false);
+                setToast({ message: 'Profile updated', tone: 'green' });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </View>
+      </BottomSheet>
+      <BottomSheet
+        visible={pwSheetOpen}
+        title="Change password"
+        onClose={() => setPwSheetOpen(false)}
+      >
+        <View style={{ gap: spacing.md }}>
+          <Input
+            label="New password"
+            placeholder="At least 6 characters"
+            value={newPassword}
+            onChangeText={setNewPassword}
+            secureTextEntry
+            autoCapitalize="none"
+          />
+          <Button
+            label="Update password"
+            variant="primary"
+            fullWidth
+            loading={busy}
+            onPress={async () => {
+              const pwErr = validatePassword(newPassword);
+              if (pwErr) {
+                setToast({ message: pwErr, tone: 'red' });
+                return;
+              }
+              setBusy(true);
+              try {
+                const res = await updatePassword(newPassword);
+                if (res.error) {
+                  setToast({ message: res.error, tone: 'red' });
+                } else {
+                  setNewPassword('');
+                  setPwSheetOpen(false);
+                  setToast({ message: 'Password updated', tone: 'green' });
+                }
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
         </View>
       </BottomSheet>
       {toast ? (

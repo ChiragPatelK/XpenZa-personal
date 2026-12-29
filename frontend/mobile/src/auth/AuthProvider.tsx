@@ -27,6 +27,7 @@ interface AuthContextValue {
   signUpWithEmail: (name: string, email: string, password: string) => Promise<AuthResult>;
   sendPasswordReset: (email: string) => Promise<AuthResult>;
   updatePassword: (newPassword: string) => Promise<AuthResult>;
+  updateProfileName: (name: string) => Promise<AuthResult>;
   signInWithGoogle: () => Promise<AuthResult>;
   signOut: () => Promise<void>;
   clearRecovery: () => void;
@@ -250,6 +251,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [handleAuthUrl]);
 
+  const updateProfileName = useCallback(
+    async (name: string): Promise<AuthResult> => {
+      const uid = session?.user?.id;
+      if (!uid) return { error: 'Not signed in' };
+      const clean = name.trim();
+      if (!clean || clean.length > 60) {
+        return { error: 'Name must be between 1 and 60 characters' };
+      }
+      try {
+        const { error } = await supabase.from('profiles').update({ name: clean }).eq('id', uid);
+        if (error) return { error: formatAuthError(error) };
+        await loadProfile(uid);
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [session?.user?.id, loadProfile]
+  );
+
   const signOut = useCallback(async () => {
     setIsRecovery(false);
     resetAiChatStore();
@@ -268,6 +289,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUpWithEmail,
       sendPasswordReset,
       updatePassword,
+      updateProfileName,
       signInWithGoogle,
       signOut,
       clearRecovery: () => setIsRecovery(false),
@@ -281,6 +303,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUpWithEmail,
       sendPasswordReset,
       updatePassword,
+      updateProfileName,
       signInWithGoogle,
       signOut,
     ]

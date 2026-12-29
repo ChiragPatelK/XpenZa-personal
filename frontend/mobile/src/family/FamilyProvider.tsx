@@ -33,6 +33,7 @@ interface FamilyContextValue {
   removeMember: (userId: string) => Promise<ActionResult>;
   transferHead: (userId: string) => Promise<ActionResult>;
   leaveFamily: () => Promise<ActionResult>;
+  updateMyRelation: (relation: string) => Promise<ActionResult>;
 }
 
 const FamilyContext = createContext<FamilyContextValue | null>(null);
@@ -213,6 +214,27 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
 
   const leaveFamily = useCallback(() => runRpc('leave_family'), [runRpc]);
 
+  const updateMyRelation = useCallback(
+    async (relation: string): Promise<ActionResult> => {
+      if (!user || !family) return { error: 'No active family' };
+      const clean = relation.trim();
+      try {
+        const { error } = await supabase
+          .from('family_members')
+          .update({ relation: clean || null })
+          .eq('family_id', family.id)
+          .eq('user_id', user.id)
+          .is('left_at', null);
+        if (error) return { error: formatAuthError(error) };
+        await refreshFamily();
+        return { error: null };
+      } catch (err) {
+        return { error: formatAuthError(err) };
+      }
+    },
+    [user, family, refreshFamily]
+  );
+
   const value = useMemo<FamilyContextValue>(
     () => ({
       family,
@@ -232,6 +254,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       removeMember,
       transferHead,
       leaveFamily,
+      updateMyRelation,
     }),
     [
       family,
@@ -250,6 +273,7 @@ export function FamilyProvider({ children }: { children: React.ReactNode }) {
       removeMember,
       transferHead,
       leaveFamily,
+      updateMyRelation,
     ]
   );
 
