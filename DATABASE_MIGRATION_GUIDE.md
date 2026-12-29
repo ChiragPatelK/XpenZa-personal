@@ -20,3 +20,4 @@
 - `supabase/migrations/0030_category_icon_color.sql`: Adds `icon` and `color` columns on `public.categories` and updates `create_custom_category(p_name, p_icon, p_color)`.
 - `supabase/migrations/0031_split_existing_expense.sql`: Adds atomic `split_existing_expense` RPC so any existing non-private expense can be split with family members.
 - `supabase/migrations/0032_owner_monthly_income.sql`: Adds `family_monthly_incomes` table with strict `primary_head`-only RLS for owner monthly income sources and Expense vs Income comparison.
+- `supabase/migrations/0033_grant_owner_monthly_income.sql`: Grants `SELECT, INSERT, DELETE` on `public.family_monthly_incomes` to `authenticated` (fixing `permission denied` error).

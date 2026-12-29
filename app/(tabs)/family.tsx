@@ -77,8 +77,7 @@ export default function FamilyTabScreen() {
   const [leaveSheetOpen, setLeaveSheetOpen] = useState(false);
   const [familyTab, setFamilyTab] = useState<'overview' | 'income_vs_expense'>('overview');
   const [ownerIncomes, setOwnerIncomes] = useState<OwnerMonthlyIncome[]>([]);
-  const [incomeSheetOpen, setIncomeSheetOpen] = useState(false);
-  const [incomeSource, setIncomeSource] = useState('Salary');
+  const [incomeSource, setIncomeSource] = useState('');
   const [incomeAmountText, setIncomeAmountText] = useState('');
   const [toast, setToast] = useState<{ message: string; tone: 'green' | 'red' | 'yellow' } | null>(
     null
@@ -385,24 +384,17 @@ export default function FamilyTabScreen() {
 
             {isPrimaryHead && familyTab === 'income_vs_expense' ? (
               <View style={{ gap: spacing.md }}>
+                {/* Final Income & Expense vs Income Summary */}
                 <Card tone="surface">
                   <View style={{ gap: spacing.md }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-                        Expense vs Income ({monthLabel})
-                      </Text>
-                      <Button
-                        label="Add income"
-                        variant="primary"
-                        icon={<Plus size={15} color={colors.onAccent} />}
-                        onPress={() => setIncomeSheetOpen(true)}
-                      />
-                    </View>
+                    <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                      Expense vs Income ({monthLabel})
+                    </Text>
 
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                       <View>
                         <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
-                          Total monthly income
+                          Final monthly income
                         </Text>
                         <Text style={{ color: colors.green, fontSize: 22, fontFamily: fonts.bold }}>
                           {formatIndianCurrency(incomeVsExpense.totalIncomePaise)}
@@ -432,8 +424,8 @@ export default function FamilyTabScreen() {
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.medium }]}>
                         {incomeVsExpense.totalIncomePaise > 0
-                          ? `${incomeVsExpense.spentPercentOfIncome}% of monthly income spent`
-                          : 'Add your monthly income sources below'}
+                          ? `${incomeVsExpense.spentPercentOfIncome}% spent`
+                          : 'Add income sources below'}
                       </Text>
                       <Text
                         style={{
@@ -442,58 +434,138 @@ export default function FamilyTabScreen() {
                           fontFamily: fonts.bold,
                         }}
                       >
-                        {incomeVsExpense.netBalancePaise >= 0 ? 'Left: ' : 'Over: '}
+                        {incomeVsExpense.netBalancePaise >= 0 ? 'Balance: +' : 'Over by: '}
                         {formatIndianCurrency(Math.abs(incomeVsExpense.netBalancePaise))}
                       </Text>
                     </View>
                   </View>
                 </Card>
 
+                {/* Inline Add Income Source Row (no hardcoded presets, unlimited items) */}
+                <Card tone="surface">
+                  <View style={{ gap: spacing.sm }}>
+                    <Text style={[styles.smallMuted, { color: colors.textMuted, fontFamily: fonts.bold }]}>
+                      ADD INCOME SOURCE
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' }}>
+                      <View style={{ flex: 1.3 }}>
+                        <Input
+                          label="Source / Mode"
+                          placeholder="e.g. Salary, Rent, FD"
+                          value={incomeSource}
+                          onChangeText={setIncomeSource}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Input
+                          label="Amount (₹)"
+                          placeholder="50000"
+                          keyboardType="decimal-pad"
+                          value={incomeAmountText}
+                          onChangeText={setIncomeAmountText}
+                        />
+                      </View>
+                    </View>
+                    <Button
+                      label="Add to list"
+                      variant="primary"
+                      fullWidth
+                      loading={busy}
+                      icon={<Plus size={16} color={colors.onAccent} />}
+                      onPress={async () => {
+                        if (!family?.id || !user?.id) return;
+                        const amt = Number(incomeAmountText);
+                        setBusy(true);
+                        try {
+                          const res = await addOwnerMonthlyIncome({
+                            familyId: family.id,
+                            userId: user.id,
+                            month: currentMonthKey,
+                            sourceName: incomeSource,
+                            amountRupees: amt,
+                          });
+                          if (res.error || !res.row) {
+                            setToast({ message: res.error ?? 'Could not save income', tone: 'red' });
+                          } else {
+                            setOwnerIncomes((prev) => [...prev, res.row!]);
+                            setIncomeSource('');
+                            setIncomeAmountText('');
+                          }
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    />
+                  </View>
+                </Card>
+
+                {/* Dynamic Income List */}
                 <Card tone="surface" padded={false}>
                   {ownerIncomes.length === 0 ? (
                     <Text style={{ color: colors.textMuted, padding: 16, fontFamily: fonts.medium }}>
-                      No income sources added for {monthLabel} yet (e.g. Salary, Rent, FD Interest).
+                      No income items added for {monthLabel} yet.
                     </Text>
                   ) : (
-                    ownerIncomes.map((inc, idx) => (
+                    <>
+                      {ownerIncomes.map((inc, idx) => (
+                        <View
+                          key={inc.id}
+                          style={[
+                            styles.memberRow,
+                            {
+                              paddingHorizontal: spacing.lg,
+                              paddingVertical: spacing.md,
+                              borderTopWidth: idx > 0 ? 1 : 0,
+                              borderTopColor: colors.border,
+                            },
+                          ]}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold }]}>
+                              {inc.source_name}
+                            </Text>
+                          </View>
+                          <Text style={[styles.memberName, { color: colors.green, fontFamily: fonts.bold }]}>
+                            {formatIndianCurrency(Math.round(Number(inc.amount) * 100))}
+                          </Text>
+                          <Pressable
+                            accessibilityLabel={`Delete ${inc.source_name}`}
+                            onPress={async () => {
+                              const res = await deleteOwnerMonthlyIncome(inc.id);
+                              if (res.error) setToast({ message: res.error, tone: 'red' });
+                              else setOwnerIncomes((prev) => prev.filter((x) => x.id !== inc.id));
+                            }}
+                            style={{ padding: 6 }}
+                          >
+                            <Trash2 size={18} color={colors.red} />
+                          </Pressable>
+                        </View>
+                      ))}
                       <View
-                        key={inc.id}
                         style={[
                           styles.memberRow,
                           {
                             paddingHorizontal: spacing.lg,
                             paddingVertical: spacing.md,
-                            borderTopWidth: idx > 0 ? 1 : 0,
+                            borderTopWidth: 1,
                             borderTopColor: colors.border,
+                            backgroundColor: colors.surfaceAlt,
                           },
                         ]}
                       >
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold }]}>
-                            {inc.source_name}
-                          </Text>
-                          <Text style={[styles.smallMuted, { color: colors.green, fontFamily: fonts.semibold }]}>
-                            {formatIndianCurrency(Math.round(Number(inc.amount) * 100))}
-                          </Text>
-                        </View>
-                        <Pressable
-                          accessibilityLabel={`Delete ${inc.source_name}`}
-                          onPress={async () => {
-                            const res = await deleteOwnerMonthlyIncome(inc.id);
-                            if (res.error) setToast({ message: res.error, tone: 'red' });
-                            else setOwnerIncomes((prev) => prev.filter((x) => x.id !== inc.id));
-                          }}
-                          style={{ padding: 8 }}
-                        >
-                          <Trash2 size={18} color={colors.red} />
-                        </Pressable>
+                        <Text style={[styles.memberName, { color: colors.text, fontFamily: fonts.bold, flex: 1 }]}>
+                          Final Monthly Income ({ownerIncomes.length})
+                        </Text>
+                        <Text style={[styles.memberName, { color: colors.green, fontFamily: fonts.bold }]}>
+                          {formatIndianCurrency(incomeVsExpense.totalIncomePaise)}
+                        </Text>
                       </View>
-                    ))
+                    </>
                   )}
                 </Card>
               </View>
-            ) : null}
-
+            ) : (
+              <>
             {isPrimaryHead ? (
               <Card tone="surface" padded={false}>
                 <Pressable
@@ -598,6 +670,8 @@ export default function FamilyTabScreen() {
               icon={<LogOut size={18} color={colors.onAccent} strokeWidth={2.5} />}
               onPress={() => setLeaveSheetOpen(true)}
             />
+              </>
+            )}
           </>
         )}
       </ScrollView>
@@ -713,68 +787,6 @@ export default function FamilyTabScreen() {
               Private entries stay private.
             </Text>
           </View>
-        </View>
-      </BottomSheet>
-
-      <BottomSheet
-        visible={incomeSheetOpen}
-        title={`Add monthly income (${monthLabel})`}
-        onClose={() => setIncomeSheetOpen(false)}
-      >
-        <View style={{ gap: spacing.md }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {['Salary', 'Rent', 'FD Interest', 'Business', 'Other'].map((preset) => (
-              <Chip
-                key={preset}
-                label={preset}
-                selected={incomeSource === preset}
-                onPress={() => setIncomeSource(preset)}
-              />
-            ))}
-          </View>
-          <Input
-            label="Income source / mode"
-            placeholder="e.g. Salary, Rent, FD Interest"
-            value={incomeSource}
-            onChangeText={setIncomeSource}
-          />
-          <Input
-            label="Amount (₹)"
-            placeholder="e.g. 50000"
-            keyboardType="decimal-pad"
-            value={incomeAmountText}
-            onChangeText={setIncomeAmountText}
-          />
-          <Button
-            label="Save income source"
-            variant="primary"
-            fullWidth
-            loading={busy}
-            onPress={async () => {
-              if (!family?.id || !user?.id) return;
-              const amt = Number(incomeAmountText);
-              setBusy(true);
-              try {
-                const res = await addOwnerMonthlyIncome({
-                  familyId: family.id,
-                  userId: user.id,
-                  month: currentMonthKey,
-                  sourceName: incomeSource,
-                  amountRupees: amt,
-                });
-                if (res.error || !res.row) {
-                  setToast({ message: res.error ?? 'Could not save income', tone: 'red' });
-                } else {
-                  setOwnerIncomes((prev) => [...prev, res.row!]);
-                  setIncomeAmountText('');
-                  setIncomeSheetOpen(false);
-                  setToast({ message: 'Income source added', tone: 'green' });
-                }
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
         </View>
       </BottomSheet>
 
