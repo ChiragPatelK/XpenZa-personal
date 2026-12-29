@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -54,6 +64,10 @@ import { useTheme } from '../../src/theme/ThemeProvider';
 import type { BillReminder } from '../../src/types/database';
 
 type DashboardMode = 'family' | 'personal';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -380,16 +394,46 @@ export default function HomeScreen() {
           />
         ) : null}
 
-        {/* Apple Wallet-Inspired Hero Card */}
-        <View
-          style={[
-            styles.heroCard,
-            {
-              backgroundColor: mode === 'family' ? colors.walletCard : colors.personalCard,
-              borderRadius: radii.xl,
-            },
-          ]}
-        >
+        {/* Apple Wallet Stacked Family & Personal Cards */}
+        <View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={mode === 'family' ? 'Switch to Personal wallet card' : 'Switch to Family wallet card'}
+            onPress={() => {
+              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              setMode((prev) => (prev === 'family' ? 'personal' : 'family'));
+            }}
+            style={[
+              styles.peekCard,
+              {
+                backgroundColor: mode === 'family' ? colors.personalCard : colors.walletCard,
+                borderTopLeftRadius: radii.xl,
+                borderTopRightRadius: radii.xl,
+              },
+            ]}
+          >
+            <Text style={[styles.peekTitle, { fontFamily: fonts.bold }]}>
+              {mode === 'family' ? 'Personal' : 'Family'}
+            </Text>
+            <Text style={[styles.peekAmt, { fontFamily: fonts.bold }]}>
+              {maskText(
+                formatIndianCurrency(
+                  mode === 'family' ? personalBreakdown.totalPaise : familyMonthPaise
+                )
+              )}
+            </Text>
+          </Pressable>
+
+          <View
+            style={[
+              styles.heroCard,
+              {
+                backgroundColor: mode === 'family' ? colors.walletCard : colors.personalCard,
+                borderRadius: radii.xl,
+                marginTop: -12,
+              },
+            ]}
+          >
           <View style={styles.rowBetween}>
             <Text style={[styles.heroEyebrow, { fontFamily: fonts.semibold }]}>
               {mode === 'family' ? 'Family spending' : 'Your spending'} · {monthLabel}
@@ -436,6 +480,7 @@ export default function HomeScreen() {
               </Pressable>
             ) : null}
           </View>
+        </View>
         </View>
 
         {/* Quick Actions: Add expense + Spend analysis */}
@@ -850,6 +895,17 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   segmentText: { fontSize: 14 },
+  peekCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 22,
+    marginHorizontal: 8,
+  },
+  peekTitle: { color: 'rgba(255,255,255,0.9)', fontSize: 13 },
+  peekAmt: { color: 'rgba(255,255,255,0.92)', fontSize: 14 },
   heroCard: {
     padding: 20,
     gap: 8,
