@@ -155,6 +155,37 @@ export default function FeaturesShowcaseScreen() {
           </Text>
         </View>
 
+        {/* Top Auth Actions */}
+        {!session ? (
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            <Pressable
+              testID="features-signup-button"
+              onPress={() =>
+                router.push({ pathname: '/(auth)/sign-in', params: { mode: 'signup' } })
+              }
+              style={[styles.primaryCta, { backgroundColor: colors.text, flex: 1 }]}
+            >
+              <Text style={[styles.primaryCtaText, { color: colors.background, fontFamily: fonts.bold }]}>
+                Create account
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="features-login-button"
+              onPress={() =>
+                router.push({ pathname: '/(auth)/sign-in', params: { mode: 'login' } })
+              }
+              style={[
+                styles.secondaryCta,
+                { backgroundColor: colors.surface, borderColor: colors.border, flex: 1 },
+              ]}
+            >
+              <Text style={[styles.secondaryCtaText, { color: colors.text, fontFamily: fonts.bold }]}>
+                Log in
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Live Natural-Language Preview Card */}
         <View
           style={[
@@ -240,37 +271,6 @@ export default function FeaturesShowcaseScreen() {
             );
           })}
         </View>
-
-        {/* Bottom Auth Actions */}
-        {!session ? (
-          <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
-            <Pressable
-              testID="features-signup-button"
-              onPress={() =>
-                router.push({ pathname: '/(auth)/sign-in', params: { mode: 'signup' } })
-              }
-              style={[styles.primaryCta, { backgroundColor: colors.text }]}
-            >
-              <Text style={[styles.primaryCtaText, { color: colors.background, fontFamily: fonts.bold }]}>
-                Create account
-              </Text>
-            </Pressable>
-            <Pressable
-              testID="features-login-button"
-              onPress={() =>
-                router.push({ pathname: '/(auth)/sign-in', params: { mode: 'login' } })
-              }
-              style={[
-                styles.secondaryCta,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[styles.secondaryCtaText, { color: colors.text, fontFamily: fonts.bold }]}>
-                Log in
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

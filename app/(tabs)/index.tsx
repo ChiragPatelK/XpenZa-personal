@@ -653,10 +653,17 @@ export default function HomeScreen() {
 
         {flaggedOwn.length > 0 ? (
           <View style={{ gap: spacing.sm }}>
-            <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
-              Needs review ({flaggedOwn.length})
-            </Text>
-            {flaggedOwn.map((item) => (
+            <View style={styles.rowBetween}>
+              <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: fonts.bold }]}>
+                Needs review ({flaggedOwn.length})
+              </Text>
+              <Pressable onPress={() => router.push('/review')}>
+                <Text style={[styles.actionLinkText, { color: colors.primary, fontFamily: fonts.bold }]}>
+                  {flaggedOwn.length > 2 ? `View more (${flaggedOwn.length})` : 'View all'}
+                </Text>
+              </Pressable>
+            </View>
+            {flaggedOwn.slice(0, 2).map((item) => (
               <Pressable
                 key={item.id}
                 onPress={() =>
